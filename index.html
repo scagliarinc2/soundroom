@@ -60,34 +60,18 @@
         .text-link { color: #495f9f; font-size: .9rem; font-weight: 600; }
         .sound-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 23px 18px; }
         .sound-card { min-width: 0; }
-        .waveform { position: relative; display: flex; align-items: center; gap: 2px; height: 82px; overflow: hidden; }
-        .waveform::before { position: absolute; z-index: 1; top: 50%; right: 0; left: 0; height: 1px; background: #dbdce2; content: ""; }
-        .waveform span { z-index: 2; flex: 1 1 2px; min-width: 2px; border-radius: 2px; background: linear-gradient(180deg, #a9d743, #56cb72); }
-        .waveform span:nth-child(16n + 1) { height: 26%; }
-        .waveform span:nth-child(16n + 2) { height: 43%; }
-        .waveform span:nth-child(16n + 3) { height: 34%; }
-        .waveform span:nth-child(16n + 4) { height: 58%; }
-        .waveform span:nth-child(16n + 5) { height: 48%; }
-        .waveform span:nth-child(16n + 6) { height: 78%; }
-        .waveform span:nth-child(16n + 7) { height: 61%; }
-        .waveform span:nth-child(16n + 8) { height: 39%; }
-        .waveform span:nth-child(16n + 9) { height: 69%; }
-        .waveform span:nth-child(16n + 10) { height: 51%; }
-        .waveform span:nth-child(16n + 11) { height: 83%; }
-        .waveform span:nth-child(16n + 12) { height: 46%; }
-        .waveform span:nth-child(16n + 13) { height: 63%; }
-        .waveform span:nth-child(16n + 14) { height: 32%; }
-        .waveform span:nth-child(16n + 15) { height: 73%; }
-        .waveform span:nth-child(16n) { height: 42%; }
-        .waveform.wave-blue span { background: linear-gradient(180deg, #83b9ee, #6483dc); }
-        .waveform.wave-coral span { background: linear-gradient(180deg, #f8cc64, #ff765f); }
-        .waveform.wave-lime span { background: linear-gradient(180deg, #d6e84b, #5fc982); }
+        .waveform { --waveform-color: #56a978; display: block; width: 100%; height: 82px; }
+        .waveform.wave-blue { --waveform-color: #6483dc; }
+        .waveform.wave-coral { --waveform-color: #e87955; }
+        .waveform.wave-lime { --waveform-color: #62ad53; }
         .sound-controls { display: flex; align-items: center; justify-content: space-between; margin-top: -1px; color: var(--muted); font-size: .78rem; }
         .play-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 50%; color: var(--ink); background: transparent; }
         .play-button:hover { background: var(--wash); }
         .play-button svg { width: 16px; height: 16px; }
         .sound-title { display: block; overflow: hidden; margin: 8px 0 3px; font-size: .98rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
         .sound-author { color: var(--coral); font-size: .87rem; }
+        .download-icon-link { display: inline-grid; width: 30px; height: 30px; place-items: center; }
+        .download-icon-link svg { width: 17px; height: 17px; }
         .sound-meta { display: flex; gap: 10px; margin-top: 6px; color: var(--muted); font-size: .8rem; }
         .sound-description { display: -webkit-box; overflow: hidden; margin: 7px 0 0; color: #444958; font-size: .86rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
         .side-section { padding: 0 0 24px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
@@ -180,11 +164,7 @@
                     <div class="sound-grid">
                         {% for sound in latest_sounds %}
                         <article class="sound-card">
-                            <div class="waveform {{ sound.wave|default('wave-lime') }}" aria-hidden="true">
-                                {% for height in range(48) %}
-                                <span></span>
-                                {% endfor %}
-                            </div>
+                            <canvas class="waveform {{ sound.wave|default('wave-lime') }}" data-audio-waveform role="img" aria-label="Waveform for {{ sound.title }}"></canvas>
                             <div class="sound-controls">
                                 {% if sound.audio_url %}
                                 <audio class="sound-audio" preload="none" src="{{ sound.audio_url }}"></audio>
@@ -206,7 +186,7 @@
                             <p class="sound-description">{{ sound.description|default('Listen, download, and make something new with this community sound.') }}</p>
                             <div class="d-flex align-items-center justify-content-between mt-2">
                                 <span class="small text-secondary">{{ sound.tags|default('sound sample') }}</span>
-                                {% if sound.download_url %}<a class="text-link small" href="{{ sound.download_url }}" aria-label="Download {{ sound.title }}">Download</a>{% endif %}
+                                {% if sound.download_url %}<a class="text-link small download-icon-link" href="{{ sound.download_url }}" aria-label="Download {{ sound.title }}" title="Download {{ sound.title }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path></svg></a>{% endif %}
                             </div>
                         </article>
                         {% else %}
@@ -229,7 +209,7 @@
     <footer class="site-footer">
         <div class="container d-flex flex-column flex-sm-row justify-content-between gap-2">
             <span>&copy; {{ current_year|default(2026) }} Soundroom community library</span>
-            <div class="d-flex gap-3"><a href="/about">About</a><a href="/guidelines">Guidelines</a><a href="/privacy">Privacy</a></div>
+            <!-- <div class="d-flex gap-3"><a href="/about">About</a><a href="/guidelines">Guidelines</a><a href="/privacy">Privacy</a></div> TODO: Maybe implement later?-->
         </div>
     </footer>
 
@@ -250,6 +230,7 @@
         });
 
     </script>
+    <script src="{{ url_for('static', filename='audio-waveform.js') }}" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

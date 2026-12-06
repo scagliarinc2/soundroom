@@ -481,11 +481,12 @@ def sound_file(sound_id):
         ).fetchone()
         if sound is None:
             abort(404)
-        connection.execute(
-            'UPDATE "Sound" SET "previewCount" = "previewCount" + 1 WHERE "soundID" = ?',
-            (sound_id,),
-        )
-        connection.commit()
+        if request.args.get("waveform") != "1":
+            connection.execute(
+                'UPDATE "Sound" SET "previewCount" = "previewCount" + 1 WHERE "soundID" = ?',
+                (sound_id,),
+            )
+            connection.commit()
     filename = f'{secure_filename(sound["title"]) or "sound"}.{sound["fileType"]}'
     mimetype = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     return send_file(
@@ -542,15 +543,15 @@ UPLOAD_PAGE = """
 SOUND_PAGE = """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ sound.title }} | Soundroom</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>body{color:#171923;background:#fff}.detail-wrap{max-width:920px}.eyebrow{color:#687083;font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.sound-player{padding:20px 0;border-top:1px solid #e8e9ed;border-bottom:1px solid #e8e9ed}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:#e8e9ed;border:1px solid #e8e9ed}.metadata div{padding:14px;background:#fff}.metadata dt{color:#687083;font-size:.78rem;font-weight:600}.metadata dd{margin:4px 0 0;font-weight:600}.tag-link{display:inline-block;padding:4px 10px;border:1px solid #e3e5e9;border-radius:999px;color:#434b5d;font-size:.86rem}</style></head>
+<style>body{color:#171923;background:#fff}.detail-wrap{max-width:920px}.eyebrow{color:#687083;font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.sound-player{padding:20px 0;border-top:1px solid #e8e9ed;border-bottom:1px solid #e8e9ed}.waveform{--waveform-color:#56a978;display:block;width:100%;height:82px;margin-bottom:8px}.download-icon-button{display:inline-grid;width:36px;height:36px;padding:0;place-items:center}.download-icon-button svg{width:18px;height:18px}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:#e8e9ed;border:1px solid #e8e9ed}.metadata div{padding:14px;background:#fff}.metadata dt{color:#687083;font-size:.78rem;font-weight:600}.metadata dd{margin:4px 0 0;font-weight:600}.tag-link{display:inline-block;padding:4px 10px;border:1px solid #e3e5e9;border-radius:999px;color:#434b5d;font-size:.86rem}</style></head>
 <body><main class="container detail-wrap py-4 py-md-5"><a href="{{ back_url }}" class="text-decoration-none">&larr; {{ back_label }}</a>
 <header class="py-4"><p class="eyebrow mb-2">{{ sound.category }} · {{ sound.fileType|upper }}</p><h1 class="display-6 fw-bold">{{ sound.title }}</h1><p class="text-secondary mb-0">Uploaded by {{ sound.username }} on {{ sound.uploaded }}</p></header>
-<section class="sound-player" aria-label="Sound player"><audio class="w-100" controls preload="metadata" src="{{ sound.audio_url }}">Your browser does not support audio playback.</audio></section>
-<div class="d-flex flex-wrap gap-2 align-items-center py-3"><a class="btn btn-dark" href="{{ sound.download_url }}">Download sound</a><span class="text-secondary small">{{ sound.downloads }} downloads · {{ sound.previews }} previews</span></div>
+<section class="sound-player" aria-label="Sound player"><canvas class="waveform" data-audio-waveform role="img" aria-label="Waveform for {{ sound.title }}"></canvas><audio class="w-100" controls preload="metadata" src="{{ sound.audio_url }}">Your browser does not support audio playback.</audio></section>
+<div class="d-flex flex-wrap gap-2 align-items-center py-3"><a class="btn btn-dark download-icon-button" href="{{ sound.download_url }}" aria-label="Download {{ sound.title }}" title="Download {{ sound.title }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path></svg></a><span class="text-secondary small">{{ sound.downloads }} downloads · {{ sound.previews }} previews</span></div>
 <section class="py-3"><h2 class="h5">About this sound</h2><p class="mb-0">{{ sound.description or 'No description provided.' }}</p></section>
 <section class="py-3"><h2 class="h5">Tags</h2><div class="d-flex flex-wrap gap-2">{% for tag in sound.tags.split(',') %}<a class="tag-link" href="{{ url_for('search_sounds', q=tag.strip()) }}">{{ tag.strip() }}</a>{% endfor %}</div></section>
 <section class="py-3"><h2 class="h5">Audio details</h2><dl class="metadata mb-0"><div><dt>Duration</dt><dd>{{ sound.duration }}</dd></div><div><dt>File size</dt><dd>{{ sound.fileSizeLabel }}</dd></div><div><dt>Format</dt><dd>{{ sound.fileType|upper }}</dd></div><div><dt>Sample rate</dt><dd>{{ sound.sampleRateKHz }}</dd></div><div><dt>Bit depth</dt><dd>{{ sound.bitDepth ~ ' bit' if sound.bitDepth else 'Not reported' }}</dd></div><div><dt>Channels</dt><dd>{{ sound.channels }} {{ 'channel' if sound.channels == 1 else 'channels' }}</dd></div><div><dt>Category</dt><dd>{{ sound.category }}</dd></div><div><dt>License</dt><dd>{{ sound.licenseType }}</dd></div></dl></section>
-</main></body></html>
+</main><script src="{{ url_for('static', filename='audio-waveform.js') }}" defer></script></body></html>
 """
 
 
