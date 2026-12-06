@@ -19,7 +19,6 @@ a { color: inherit; }
 .sound-title:hover { color: var(--coral); }
 .sound-author { color: var(--coral); font-size: .87rem; text-decoration: none; }
 .sound-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: .8rem; }
-.sound-description { margin: 7px 0 0; color: var(--description-text); font-size: .86rem; line-height: 1.5; }
  .meta-divider { color: var(--muted); }
 .sound-counts { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: .8rem; }
 .sound-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

@@ -41,23 +41,15 @@ a { color: inherit; text-decoration: none; }
 .waveform.wave-blue { --waveform-color: var(--blue); }
 .waveform.wave-coral { --waveform-color: var(--coral-hover); }
 .waveform.wave-lime { --waveform-color: var(--lime); }
-.sound-controls { display: flex; align-items: center; justify-content: space-between; margin-top: -1px; color: var(--muted); font-size: .78rem; }
 .shared-player-controls { display: flex; align-items: center; gap: 8px; }
-.play-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 50%; color: var(--ink); background: transparent; }
-.play-button:hover { background: var(--wash); }
-.play-button svg { width: 16px; height: 16px; }
 .sound-title { display: block; overflow: hidden; margin: 8px 0 3px; font-size: .98rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .sound-author { color: var(--coral); font-size: .87rem; }
-.download-icon-link { display: inline-grid; width: 30px; height: 30px; place-items: center; }
-.download-icon-link svg { width: 17px; height: 17px; }
-.sound-meta { display: flex; gap: 10px; margin-top: 6px; color: var(--muted); font-size: .8rem; }
 .sound-counts { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: .8rem; }
 .sound-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .meta-divider { color: var(--muted); }
 .sound-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sound-tag-chip { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 8px; border: 1px solid var(--line-subtle); border-radius: 999px; color: var(--ink); background: var(--surface-raised); font-size: .78rem; line-height: 1; text-decoration: none; }
 .sound-tag-chip:hover { color: var(--paper); background: var(--coral-hover); border-color: var(--coral-hover); }
-.sound-description { display: -webkit-box; overflow: hidden; margin: 7px 0 0; color: var(--description-text); font-size: .86rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .upload-panel { padding: 21px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--line); }
 .upload-panel h2 { margin-bottom: 7px; }
 .upload-panel p { margin-bottom: 15px; }

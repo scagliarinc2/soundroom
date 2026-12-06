@@ -10,6 +10,8 @@ import secrets
 import sqlite3
 import subprocess
 import tempfile
+import time
+from threading import Lock
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +28,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "sql" / "soundroom.sqlite"
 SCHEMA_PATH = BASE_DIR / "sql" / "schema.sql"
 ADMIN_USERS_PATH = BASE_DIR / "admin_users.json"
+SECRET_KEY_PATH = BASE_DIR / ".flask_secret_key"
 ALLOWED_EXTENSIONS = {"flac", "m4a", "mp3", "ogg", "wav"}
 COPYRIGHT_STATUS_LABELS = {
     0: "Unchecked",
@@ -45,29 +48,55 @@ LICENSE_OPTIONS = {
     "CC BY-NC-ND 4.0": "CC BY-NC-ND 4.0 - Attribution; non-commercial, no adaptations",
 }
 
+def get_secret_key():
+    """Return a stable Flask secret key from the environment or local key file."""
+    configured_key = os.environ.get("SECRET_KEY", "").strip()
+    if configured_key:
+        return configured_key
+    try:
+        if SECRET_KEY_PATH.exists():
+            stored_key = SECRET_KEY_PATH.read_text(encoding="utf-8").strip()
+            if stored_key:
+                return stored_key
+        stored_key = secrets.token_hex(32)
+        SECRET_KEY_PATH.write_text(stored_key, encoding="utf-8")
+        try:
+            os.chmod(SECRET_KEY_PATH, 0o600)
+        except OSError:
+            pass
+        return stored_key
+    except OSError:
+        return secrets.token_hex(32)
+
+
 app = Flask(__name__, template_folder=str(BASE_DIR))
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+    SECRET_KEY=get_secret_key(),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.environ.get("FLASK_ENV") == "production",
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "").lower() in {"1", "true", "yes"},
+    PERMANENT_SESSION_LIFETIME=60 * 60 * 24,
     MAX_CONTENT_LENGTH=50 * 1024 * 1024,
 )
 
 
+# Cross Site Request Forgery protection
 def csrf_token():
+    """Create and return the current session's CSRF token."""
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
     return session["csrf_token"]
 
 
 def valid_csrf_token():
-    expected = session.get("csrf_token", "")
-    supplied = request.form.get("csrf_token", "")
+    """Verify that a submitted CSRF token matches the session token."""
+    expected = str(session.get("csrf_token", ""))
+    supplied = str(request.form.get("csrf_token", ""))
     return bool(expected and supplied) and hmac.compare_digest(expected, supplied)
 
 
 def load_admin_usernames():
+    """Load and normalize administrator usernames from the JSON config."""
     try:
         config = json.loads(ADMIN_USERS_PATH.read_text(encoding="utf-8"))
         usernames = config.get("adminUsers", [])
@@ -82,19 +111,76 @@ def load_admin_usernames():
         return set()
 
 
-ADMIN_USERNAMES = load_admin_usernames()
-
-
 def is_administrator():
-    username = str(session.get("username", "")).strip().casefold()
-    return bool(username and username in ADMIN_USERNAMES)
+    """Return whether the logged-in database user is an administrator."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return False
+    with closing(open_database()) as connection:
+        user = connection.execute(
+            'SELECT "username" FROM "User" WHERE "UserID" = ?',
+            (user_id,),
+        ).fetchone()
+    if user is None:
+        return False
+    username = str(user["username"]).strip().casefold()
+    return bool(username and username in load_admin_usernames())
+
+
+# Login attempt tracking and rate limiting
+LOGIN_ATTEMPTS = {}
+LOGIN_ATTEMPTS_LOCK = Lock()
+LOGIN_ATTEMPT_LIMIT = 10
+LOGIN_ATTEMPT_WINDOW_SECONDS = 5 * 60
+
+def login_attempt_key():
+    """Get the client address used to track login attempts."""
+    return str(request.remote_addr or "unknown")
+
+
+def login_is_locked():
+    """Check whether a client has exceeded the login attempt limit."""
+    key = login_attempt_key()
+    now = time.monotonic()
+    with LOGIN_ATTEMPTS_LOCK:
+        attempts = [timestamp for timestamp in LOGIN_ATTEMPTS.get(key, []) if now - timestamp < LOGIN_ATTEMPT_WINDOW_SECONDS]
+        LOGIN_ATTEMPTS[key] = attempts
+        return len(attempts) >= LOGIN_ATTEMPT_LIMIT
+
+
+def record_login_failure():
+    """Record a failed login attempt for the current client."""
+    key = login_attempt_key()
+    now = time.monotonic()
+    with LOGIN_ATTEMPTS_LOCK:
+        attempts = [timestamp for timestamp in LOGIN_ATTEMPTS.get(key, []) if now - timestamp < LOGIN_ATTEMPT_WINDOW_SECONDS]
+        attempts.append(now)
+        LOGIN_ATTEMPTS[key] = attempts
+
+
+def clear_login_failures():
+    """Clear failed login attempts after a successful login."""
+    with LOGIN_ATTEMPTS_LOCK:
+        LOGIN_ATTEMPTS.pop(login_attempt_key(), None)
 
 
 def can_manage_copyright():
+    """Return whether the current session may manage copyright checks."""
     return is_administrator()
 
 
+@app.after_request
+def add_security_headers(response):
+    """Add browser security headers to every HTTP response."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
 def open_database():
+    """Open a SQLite connection configured with foreign keys and row names."""
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -102,6 +188,7 @@ def open_database():
 
 
 def initialize_database():
+    """Create database tables and apply missing copyright columns."""
     DATABASE_PATH.parent.mkdir(exist_ok=True)
     with closing(open_database()) as connection:
         connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -121,6 +208,7 @@ def initialize_database():
 
 
 def get_quick_tags(limit=5):
+    """Get a random set of tags associated with uploaded sounds."""
     with closing(open_database()) as connection:
         rows = connection.execute(
             'SELECT DISTINCT t."name" '
@@ -133,7 +221,18 @@ def get_quick_tags(limit=5):
     return [row["name"] for row in rows]
 
 
+def category_exists(category_id):
+    """Return whether a category ID exists in the database."""
+    with closing(open_database()) as connection:
+        category = connection.execute(
+            'SELECT 1 FROM "Category" WHERE "categoryID" = ?',
+            (category_id,),
+        ).fetchone()
+    return category is not None
+
+
 def get_categories():
+    """Retrieve category groups and categories for forms and filters."""
     with closing(open_database()) as connection:
         return connection.execute(
             'SELECT c."categoryID", c."name", g."name" AS "groupName" '
@@ -144,11 +243,13 @@ def get_categories():
 
 
 def format_duration(seconds):
+    """Format a duration in seconds as minutes and seconds."""
     total_seconds = round(seconds)
     return f"{total_seconds // 60}:{total_seconds % 60:02}"
 
 
 def set_copyright_status(sound_id, status, details=""):
+    """Update a sound's copyright status, details, and check time."""
     with closing(open_database()) as connection:
         connection.execute(
             'UPDATE "Sound" SET "copyrightStatus" = ?, "copyrightDetails" = ?, '
@@ -164,6 +265,7 @@ def set_copyright_status(sound_id, status, details=""):
 
 
 def check_sound_copyright(sound_id):
+    """Fetch a sound and run and persist its ACRCloud copyright check."""
     with closing(open_database()) as connection:
         sound = connection.execute(
             'SELECT "title", "fileType", "fileData" FROM "Sound" WHERE "soundID" = ?',
@@ -180,6 +282,7 @@ def check_sound_copyright(sound_id):
 
 
 def check_acrcloud(file_data, title, file_type):
+    """Normalize audio when possible and identify it through ACRCloud."""
     access_key = os.environ.get("ACRCLOUD_ACCESS_KEY", "").strip()
     access_secret = os.environ.get("ACRCLOUD_ACCESS_SECRET", "").strip()
     host = os.environ.get("ACRCLOUD_HOST", "").strip().rstrip("/")
@@ -277,6 +380,7 @@ def check_acrcloud(file_data, title, file_type):
 
 
 def format_file_size(size):
+    """Format a byte count using a human-readable storage unit."""
     value = float(size)
     for unit in ("B", "KB", "MB", "GB"):
         if value < 1024 or unit == "GB":
@@ -285,6 +389,7 @@ def format_file_size(size):
 
 
 def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_type=None, sort="newest"):
+    """Query and format sounds using optional search, owner, and sort filters."""
     conditions = []
     parameters = []
     if sound_id is not None:
@@ -353,6 +458,7 @@ def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_
 
 
 def extract_audio_metadata(file_data):
+    """Read supported audio metadata and required playback properties."""
     audio = MutagenFile(io.BytesIO(file_data))
     info = getattr(audio, "info", None)
     if info is None:
@@ -375,10 +481,12 @@ initialize_database()
 
 @app.context_processor
 def inject_csrf_token():
+    """Expose the session CSRF token to Jinja templates."""
     return {"csrf_token": csrf_token()}
 
 
 def find_user(identity):
+    """Find a user by case-insensitive username or email address."""
     with closing(open_database()) as connection:
         return connection.execute(
             'SELECT "UserID", "username", "email", "password" FROM "User" '
@@ -389,6 +497,7 @@ def find_user(identity):
 
 @app.get("/")
 def home():
+    """Render the home page with latest sounds and quick tags."""
     return render_template(
         "index.html",
         sounds=get_sounds(),
@@ -398,6 +507,7 @@ def home():
 
 @app.get("/sounds")
 def browse_sounds():
+    """Render the filtered and sorted community sound browse page."""
     query = request.args.get("q", "").strip()
     category_value = request.args.get("category", "").strip()
     file_type = request.args.get("format", "").strip().lower()
@@ -433,12 +543,14 @@ def browse_sounds():
 
 @app.get("/search")
 def search_sounds():
+    """Redirect a search query to the main browse route."""
     query = request.args.get("q", "").strip()
     return redirect(url_for("browse_sounds", q=query))
 
 
 @app.get("/tags")
 def my_tags():
+    """Render the logged-in user's uploaded sounds page."""
     user_id = session.get("user_id")
     if not user_id:
         return redirect(url_for("login"))
@@ -452,6 +564,7 @@ def my_tags():
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    """Register a new user and begin their authenticated session."""
     if session.get("user_id"):
         return redirect(url_for("home"))
 
@@ -501,6 +614,7 @@ def register():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    """Authenticate a username or email and password."""
     if session.get("user_id"):
         return redirect(url_for("home"))
 
@@ -510,11 +624,15 @@ def login():
         password = request.form.get("password", "")
         if not valid_csrf_token():
             error = "Your form expired. Please try again."
+        elif login_is_locked():
+            error = "Too many login attempts. Try again later."
         else:
             user = find_user(identity) if identity and password else None
             if user is None or not check_password_hash(user["password"], password):
+                record_login_failure()
                 error = "We could not find an account with those credentials."
             else:
+                clear_login_failures()
                 session.clear()
                 session["user_id"] = user["UserID"]
                 session["username"] = user["username"]
@@ -526,6 +644,7 @@ def login():
 
 @app.post("/logout")
 def logout():
+    """Clear the current authenticated session."""
     if not valid_csrf_token():
         abort(400)
     session.clear()
@@ -534,6 +653,7 @@ def logout():
 
 @app.route("/upload", methods=["GET", "POST"])
 def upload_sound():
+    """Validate and insert a new sound upload for the logged-in user."""
     if not session.get("user_id"):
         return redirect(url_for("login"))
 
@@ -569,6 +689,8 @@ def upload_sound():
                 category_id = int(request.form.get("categoryID", ""))
                 if not file_data:
                     raise ValueError("The selected file is empty.")
+                if not category_exists(category_id):
+                    raise ValueError("Choose a valid category.")
                 if len(title) > 120 or len(description) > 500:
                     raise ValueError("Check the title and description lengths.")
                 if license_type not in LICENSE_OPTIONS:
@@ -627,6 +749,7 @@ def upload_sound():
 
 @app.get("/sounds/<int:sound_id>")
 def sound_details(sound_id):
+    """Render details and playback information for one sound."""
     sounds = get_sounds(sound_id=sound_id)
     if not sounds:
         abort(404)
@@ -647,6 +770,7 @@ def sound_details(sound_id):
 
 @app.post("/sounds/<int:sound_id>/edit")
 def edit_sound(sound_id):
+    """Update editable metadata and tags for a sound owned by the user."""
     user_id = session.get("user_id")
     if not user_id:
         return redirect(url_for("login"))
@@ -671,6 +795,8 @@ def edit_sound(sound_id):
         category_id = int(request.form.get("categoryID", ""))
         if not title:
             raise ValueError("The title is required.")
+        if not category_exists(category_id):
+            raise ValueError("Choose a valid category.")
         if len(title) > 120 or len(description) > 500:
             raise ValueError("Check the title and description lengths.")
         if license_type not in LICENSE_OPTIONS:
@@ -742,6 +868,7 @@ def edit_sound(sound_id):
 
 @app.post("/sounds/<int:sound_id>/copyright-check")
 def recheck_sound_copyright(sound_id):
+    """Run a new administrator-authorized copyright check for a sound."""
     user_id = session.get("user_id")
     if not user_id:
         return redirect(url_for("login"))
@@ -764,6 +891,7 @@ def recheck_sound_copyright(sound_id):
 
 @app.post("/sounds/<int:sound_id>/delete")
 def delete_sound(sound_id):
+    """Delete a sound owned by the logged-in user and clean unused tags."""
     user_id = session.get("user_id")
     if not user_id:
         return redirect(url_for("login"))
@@ -788,6 +916,7 @@ def delete_sound(sound_id):
 
 @app.get("/files/<int:sound_id>")
 def sound_file(sound_id):
+    """Serve stored audio bytes for playback or waveform decoding."""
     with closing(open_database()) as connection:
         sound = connection.execute(
             'SELECT "title", "fileType", "fileData" FROM "Sound" WHERE "soundID" = ?',
@@ -813,6 +942,7 @@ def sound_file(sound_id):
 
 @app.get("/download/<sound_id>")
 def download_sound(sound_id):
+    """Serve a sound as an attachment and increment its download count."""
     with closing(open_database()) as connection:
         sound = connection.execute(
             'SELECT "title", "fileType", "fileData" FROM "Sound" WHERE "soundID" = ?',
@@ -838,4 +968,4 @@ def download_sound(sound_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"})
