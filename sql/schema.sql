@@ -28,13 +28,14 @@ CREATE TABLE IF NOT EXISTS "Category" (
 
 CREATE TABLE IF NOT EXISTS "Tag" (
     "tagID" INTEGER PRIMARY KEY AUTOINCREMENT,
-    "name"  TEXT NOT NULL UNIQUE
+    "name"  TEXT NOT NULL COLLATE NOCASE UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS "Sound" (
     "soundID"       INTEGER PRIMARY KEY AUTOINCREMENT,
     "userID"        INTEGER NOT NULL,
     "categoryID"    INTEGER NOT NULL,
+    "title"         TEXT NOT NULL,
     "fileType"      TEXT NOT NULL,
     "fileData"      BLOB NOT NULL,
     "description"   TEXT NOT NULL DEFAULT '',
@@ -44,9 +45,10 @@ CREATE TABLE IF NOT EXISTS "Sound" (
     "duration"      REAL NOT NULL CHECK ("duration" > 0),
     "fileSize"      INTEGER NOT NULL CHECK ("fileSize" > 0),
     "sampleRate"    INTEGER NOT NULL CHECK ("sampleRate" > 0),
-    "bitDepth"      INTEGER NOT NULL CHECK ("bitDepth" > 0),
+    "bitDepth"      INTEGER CHECK ("bitDepth" IS NULL OR "bitDepth" > 0),
     "channels"      INTEGER NOT NULL CHECK ("channels" > 0),
     "licenseType"   TEXT NOT NULL,
+    "uploadedAt"    TEXT NOT NULL,
     FOREIGN KEY ("userID")
         REFERENCES "User" ("UserID")
         ON UPDATE CASCADE
