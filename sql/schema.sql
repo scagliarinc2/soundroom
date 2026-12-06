@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS "Sound" (
     "bitDepth"      INTEGER CHECK ("bitDepth" IS NULL OR "bitDepth" > 0),
     "channels"      INTEGER NOT NULL CHECK ("channels" > 0),
     "licenseType"   TEXT NOT NULL,
+    "copyrightStatus" INTEGER NOT NULL DEFAULT 0 CHECK ("copyrightStatus" BETWEEN 0 AND 4),
+    "copyrightDetails" TEXT NOT NULL DEFAULT '',
+    "copyrightCheckedAt" TEXT,
     "uploadedAt"    TEXT NOT NULL,
     FOREIGN KEY ("userID")
         REFERENCES "User" ("UserID")
@@ -80,7 +83,8 @@ CREATE INDEX IF NOT EXISTS "Sound_Tag_tagID_idx" ON "Sound_Tag" ("tagID");
 INSERT OR IGNORE INTO "CategoryGroup" ("name") VALUES
     ('Percussive'),
     ('Tonal'),
-    ('Sound Effects (XFX)');
+    ('Sound Effects (XFX)'),
+    ('General');
 
 INSERT OR IGNORE INTO "Category" ("categoryGroupID", "name")
 SELECT "categoryGroupID", 'Bongos & Congas' FROM "CategoryGroup" WHERE "name" = 'Percussive'
@@ -110,4 +114,6 @@ UNION ALL SELECT "categoryGroupID", 'Explosions & Shots' FROM "CategoryGroup" WH
 UNION ALL SELECT "categoryGroupID", 'Nature & Atmospheric' FROM "CategoryGroup" WHERE "name" = 'Sound Effects (XFX)'
 UNION ALL SELECT "categoryGroupID", 'Noise & Distortion' FROM "CategoryGroup" WHERE "name" = 'Sound Effects (XFX)'
 UNION ALL SELECT "categoryGroupID", 'Sweeps & Lasers' FROM "CategoryGroup" WHERE "name" = 'Sound Effects (XFX)'
-UNION ALL SELECT "categoryGroupID", 'Whooshes & Whips' FROM "CategoryGroup" WHERE "name" = 'Sound Effects (XFX)';
+UNION ALL SELECT "categoryGroupID", 'Whooshes & Whips' FROM "CategoryGroup" WHERE "name" = 'Sound Effects (XFX)'
+UNION ALL SELECT "categoryGroupID", 'Songs' FROM "CategoryGroup" WHERE "name" = 'General'
+UNION ALL SELECT "categoryGroupID", 'Other' FROM "CategoryGroup" WHERE "name" = 'General';

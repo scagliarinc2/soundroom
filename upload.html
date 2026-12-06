@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Upload a sound | Soundroom</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { font-family: system-ui, sans-serif; color: #171923; }
+        .upload-wrap { max-width: 680px; margin: 6vh auto; padding: 24px; }
+        .form-control { margin-bottom: 16px; }
+        .btn-coral { background: #ff4058; color: #fff; border: 0; }
+    </style>
+</head>
+<body>
+    <main class="container upload-wrap">
+        <a href="/" class="text-decoration-none">&larr; Soundroom</a>
+        <h1 class="h2 mt-4">Share a sound</h1>
+        <p class="text-secondary">Upload a recording for the community to discover and download.</p>
+        {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+        <form method="post" enctype="multipart/form-data">
+            <label class="form-label" for="sound_file">Audio file</label>
+            <input class="form-control" id="sound_file" name="sound_file" type="file" accept="audio/*" required>
+
+            <label class="form-label" for="title">Title</label>
+            <input class="form-control" id="title" name="title" maxlength="120" placeholder="A clear, descriptive title" required>
+
+            <label class="form-label" for="categoryID">Category</label>
+            <select class="form-select form-control" id="categoryID" name="categoryID" required>
+                <option value="">Choose a category</option>
+                {% for category in categories %}
+                <option value="{{ category.categoryID }}">{{ category.groupName }} / {{ category.name }}</option>
+                {% endfor %}
+            </select>
+
+            <label class="form-label" for="licenseType">License</label>
+            <select class="form-select form-control" id="licenseType" name="licenseType" required>
+                <option value="">Choose a license</option>
+                {% for value, label in license_options.items() %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+
+            <label class="form-label" for="tags">Tags</label>
+            <input class="form-control" id="tags" name="tags" maxlength="500" placeholder="ambient, field recording, rain">
+
+            <label class="form-label" for="description">Description</label>
+            <textarea class="form-control" id="description" name="description" rows="3" maxlength="500" placeholder="How was this sound made?"></textarea>
+
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-coral px-4" type="submit">Upload sound</button>
+        </form>
+    </main>
+</body>
+</html>

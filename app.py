@@ -1,17 +1,23 @@
+import base64
+import hashlib
 import hmac
 import io
+import json
 import mimetypes
 import os
 import re
 import secrets
 import sqlite3
+import subprocess
+import tempfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, abort, redirect, render_template, render_template_string, request, send_file, session, url_for
+from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
+import requests
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -20,6 +26,14 @@ BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "sql" / "soundroom.sqlite"
 SCHEMA_PATH = BASE_DIR / "sql" / "schema.sql"
 ALLOWED_EXTENSIONS = {"flac", "m4a", "mp3", "ogg", "wav"}
+COPYRIGHT_STATUS_LABELS = {
+    0: "Unchecked",
+    1: "Check passed",
+    2: "Checking",
+    3: "Potential match",
+    4: "Check failed",
+}
+
 LICENSE_OPTIONS = {
     "CC0 1.0": "CC0 1.0 - Public domain dedication",
     "CC BY 4.0": "CC BY 4.0 - Attribution; commercial use and adaptations allowed",
@@ -52,6 +66,10 @@ def valid_csrf_token():
     return bool(expected and supplied) and hmac.compare_digest(expected, supplied)
 
 
+def can_manage_copyright():
+    return str(session.get("username", "")).strip().casefold() == "camscag"
+
+
 def open_database():
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
@@ -63,6 +81,18 @@ def initialize_database():
     DATABASE_PATH.parent.mkdir(exist_ok=True)
     with closing(open_database()) as connection:
         connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        existing_columns = {
+            row["name"]
+            for row in connection.execute('PRAGMA table_info("Sound")').fetchall()
+        }
+        migrations = {
+            "copyrightStatus": 'ALTER TABLE "Sound" ADD COLUMN "copyrightStatus" INTEGER NOT NULL DEFAULT 0',
+            "copyrightDetails": 'ALTER TABLE "Sound" ADD COLUMN "copyrightDetails" TEXT NOT NULL DEFAULT \'\'',
+            "copyrightCheckedAt": 'ALTER TABLE "Sound" ADD COLUMN "copyrightCheckedAt" TEXT',
+        }
+        for column_name, statement in migrations.items():
+            if column_name not in existing_columns:
+                connection.execute(statement)
         connection.commit()
 
 
@@ -79,6 +109,134 @@ def get_categories():
 def format_duration(seconds):
     total_seconds = round(seconds)
     return f"{total_seconds // 60}:{total_seconds % 60:02}"
+
+
+def set_copyright_status(sound_id, status, details=""):
+    with closing(open_database()) as connection:
+        connection.execute(
+            'UPDATE "Sound" SET "copyrightStatus" = ?, "copyrightDetails" = ?, '
+            '"copyrightCheckedAt" = ? WHERE "soundID" = ?',
+            (
+                status,
+                details,
+                datetime.now(timezone.utc).isoformat(timespec="seconds") if status != 2 else None,
+                sound_id,
+            ),
+        )
+        connection.commit()
+
+
+def check_sound_copyright(sound_id):
+    with closing(open_database()) as connection:
+        sound = connection.execute(
+            'SELECT "title", "fileType", "fileData" FROM "Sound" WHERE "soundID" = ?',
+            (sound_id,),
+        ).fetchone()
+
+    if sound is None:
+        return None
+
+    set_copyright_status(sound_id, 2, "Copyright check in progress.")
+    status, details = check_acrcloud(sound["fileData"], sound["title"], sound["fileType"])
+    set_copyright_status(sound_id, status, details)
+    return {"sound_id": sound_id, "status": status, "details": details}
+
+
+def check_acrcloud(file_data, title, file_type):
+    access_key = os.environ.get("ACRCLOUD_ACCESS_KEY", "").strip()
+    access_secret = os.environ.get("ACRCLOUD_ACCESS_SECRET", "").strip()
+    host = os.environ.get("ACRCLOUD_HOST", "").strip().rstrip("/")
+    if not access_key or not access_secret:
+        return 4, "ACRCloud credentials are not configured."
+    if not host:
+        return 4, "ACRCloud host is not configured."
+
+    timestamp = str(int(datetime.now(timezone.utc).timestamp()))
+    data_type = "audio"
+    signature_version = "1"
+    http_method = "POST"
+    http_uri = "/v1/identify"
+    string_to_sign = "\n".join(
+        (http_method, http_uri, access_key, data_type, signature_version, timestamp)
+    )
+    signature = base64.b64encode(
+        hmac.new(
+            access_secret.encode("utf-8"),
+            string_to_sign.encode("utf-8"),
+            hashlib.sha1,
+        ).digest()
+    ).decode("ascii")
+
+    sample_data = file_data
+    sample_name = f"{title}.{file_type}"
+    with tempfile.TemporaryDirectory() as temp_directory:
+        input_path = os.path.join(temp_directory, sample_name)
+        output_path = os.path.join(temp_directory, "acrcloud-sample.wav")
+        try:
+            with open(input_path, "wb") as input_file:
+                input_file.write(file_data)
+            conversion = subprocess.run(
+                [
+                    "ffmpeg", "-v", "error", "-t", "15", "-i", input_path,
+                    "-vn", "-af", "apad=pad_dur=15,atrim=duration=15", "-ac", "1", "-ar", "16000",
+                    "-acodec", "pcm_s16le", "-y", output_path,
+                ],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            if conversion.returncode == 0 and os.path.isfile(output_path):
+                with open(output_path, "rb") as output_file:
+                    sample_data = output_file.read()
+                sample_name = "acrcloud-sample.wav"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    try:
+        response = requests.post(
+            f"https://{host}/v1/identify",
+            data={
+                "access_key": access_key,
+                "data_type": data_type,
+                "signature_version": signature_version,
+                "signature": signature,
+                "timestamp": timestamp,
+                "sample_bytes": str(len(sample_data)),
+            },
+            files={"sample": (sample_name, sample_data, "audio/wav" if sample_name.endswith(".wav") else mimetypes.guess_type(f"sound.{file_type}")[0] or "application/octet-stream")},
+            timeout=30,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except requests.RequestException as exc:
+        return 4, f"ACRCloud request failed: {exc}"
+    except json.JSONDecodeError:
+        return 4, "ACRCloud returned an invalid response."
+
+    status_code = payload.get("status", {}).get("code")
+    if status_code == 1001:
+        return 1, "No identifying copyright match found."
+    if status_code != 0:
+        status_message = payload.get("status", {}).get("msg", "Unknown ACRCloud error")
+        return 4, f"ACRCloud error {status_code}: {status_message}"
+
+    matches = payload.get("metadata", {}).get("music", [])
+    if not matches:
+        return 1, "No identifying match found."
+
+    match = matches[0]
+    match_title = match.get("title", "Unknown title")
+    artists = ", ".join(artist.get("name", "") for artist in match.get("artists", []) if artist.get("name"))
+    label = match.get("label", "")
+    parts = [match_title]
+    if artists:
+        parts.append(f"by {artists}")
+    if label:
+        parts.append(f"label: {label}")
+    acrid = match.get("acrid")
+    if acrid:
+        parts.append(f"ACRID: {acrid}")
+    return 3, "Potential match - " + "; ".join(parts)
 
 
 def format_file_size(size):
@@ -126,7 +284,8 @@ def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_
         rows = connection.execute(
             'SELECT s."soundID" AS "id", s."userID" AS "ownerID", s."title", '
             'u."username", s."duration", s."fileType", s."fileSize", '
-            's."sampleRate", s."bitDepth", s."channels", s."licenseType", '
+            's."categoryID", s."sampleRate", s."bitDepth", s."channels", s."licenseType", '
+            's."copyrightStatus", s."copyrightDetails", s."copyrightCheckedAt", '
             's."uploadedAt", s."description", s."downloadCount" AS "downloads", '
             's."previewCount" AS "previews", s."votes", c."name" AS "category", '
             'COALESCE(GROUP_CONCAT(DISTINCT t."name"), \'sound sample\') AS "tags" '
@@ -148,6 +307,7 @@ def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_
             "uploaded": row["uploadedAt"][:10],
             "sampleRateKHz": f'{row["sampleRate"] / 1000:g} kHz',
             "fileSizeLabel": format_file_size(row["fileSize"]),
+            "copyrightStatusLabel": COPYRIGHT_STATUS_LABELS.get(row["copyrightStatus"], "Unchecked"),
             "audio_url": url_for("sound_file", sound_id=row["id"]),
             "download_url": url_for("download_sound", sound_id=row["id"]),
         }
@@ -254,7 +414,7 @@ def my_tags():
             (user_id,),
         ).fetchall()
     return render_template(
-        "my_tags.html",
+        "my_uploads.html",
         tags=tags,
         sounds=get_sounds(user_id=user_id),
         username=session.get("username", ""),
@@ -416,6 +576,8 @@ def upload_sound():
                             (sound_id, tag_id),
                         )
                     connection.commit()
+
+                check_sound_copyright(sound_id)
                 return redirect(url_for("sound_details", sound_id=sound_id))
             except ValueError as exc:
                 error = str(exc)
@@ -424,8 +586,8 @@ def upload_sound():
             except sqlite3.IntegrityError:
                 error = "Choose a valid category and try again."
 
-    return render_template_string(
-        UPLOAD_PAGE,
+    return render_template(
+        "upload.html",
         error=error,
         categories=categories,
         license_options=LICENSE_OPTIONS,
@@ -440,12 +602,135 @@ def sound_details(sound_id):
     if not sounds:
         abort(404)
     from_my_sounds = request.args.get("from") == "my-sounds"
-    return render_template_string(
-        SOUND_PAGE,
+    is_owner = bool(session.get("user_id") == sounds[0]["ownerID"])
+    return render_template(
+        "sound_detail.html",
         sound=sounds[0],
         back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
         back_label="My Sounds" if from_my_sounds else "Sounds",
+        is_owner=is_owner,
+        categories=get_categories(),
+        license_options=LICENSE_OPTIONS,
+        can_manage_copyright=can_manage_copyright(),
+        csrf_token=csrf_token(),
     )
+
+
+@app.post("/sounds/<int:sound_id>/edit")
+def edit_sound(sound_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login"))
+    if not valid_csrf_token():
+        abort(400)
+
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+    license_type = request.form.get("licenseType", "").strip()
+    raw_tags = request.form.get("tags", "")
+
+    tags = []
+    seen_tags = set()
+    for tag in raw_tags.split(","):
+        tag = tag.strip()
+        normalized_tag = tag.casefold()
+        if tag and normalized_tag not in seen_tags:
+            tags.append(tag)
+            seen_tags.add(normalized_tag)
+
+    try:
+        category_id = int(request.form.get("categoryID", ""))
+        if not title:
+            raise ValueError("The title is required.")
+        if len(title) > 120 or len(description) > 500:
+            raise ValueError("Check the title and description lengths.")
+        if license_type not in LICENSE_OPTIONS:
+            raise ValueError("Choose a valid license.")
+        if len(tags) > 20 or any(len(tag) > 40 for tag in tags):
+            raise ValueError("Use up to 20 tags, each no longer than 40 characters.")
+
+        with closing(open_database()) as connection:
+            sound = connection.execute(
+                'SELECT "userID" FROM "Sound" WHERE "soundID" = ?',
+                (sound_id,),
+            ).fetchone()
+            if sound is None:
+                abort(404)
+            if sound["userID"] != user_id:
+                abort(403)
+
+            connection.execute(
+                'UPDATE "Sound" SET "title" = ?, "categoryID" = ?, '
+                '"description" = ?, "licenseType" = ? WHERE "soundID" = ?',
+                (title, category_id, description, license_type, sound_id),
+            )
+
+            connection.execute(
+                'DELETE FROM "Sound_Tag" WHERE "soundID" = ?',
+                (sound_id,),
+            )
+            for tag in tags:
+                connection.execute(
+                    'INSERT OR IGNORE INTO "Tag" ("name") VALUES (?)',
+                    (tag,),
+                )
+                tag_id = connection.execute(
+                    'SELECT "tagID" FROM "Tag" WHERE "name" = ? COLLATE NOCASE',
+                    (tag,),
+                ).fetchone()["tagID"]
+                connection.execute(
+                    'INSERT INTO "Sound_Tag" ("soundID", "tagID") VALUES (?, ?)',
+                    (sound_id, tag_id),
+                )
+
+            connection.execute(
+                'DELETE FROM "Tag" WHERE NOT EXISTS ('
+                'SELECT 1 FROM "Sound_Tag" WHERE "Sound_Tag"."tagID" = "Tag"."tagID")'
+            )
+            connection.commit()
+    except ValueError as exc:
+        sounds = get_sounds(sound_id=sound_id)
+        if not sounds:
+            abort(404)
+        from_my_sounds = request.args.get("from") == "my-sounds"
+        return render_template(
+            "sound_detail.html",
+            sound=sounds[0],
+            back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
+            back_label="My Sounds" if from_my_sounds else "Sounds",
+            is_owner=True,
+            categories=get_categories(),
+            license_options=LICENSE_OPTIONS,
+            can_manage_copyright=can_manage_copyright(),
+            csrf_token=csrf_token(),
+            edit_error=str(exc),
+        ), 400
+    except sqlite3.IntegrityError:
+        abort(400)
+
+    return redirect(url_for("sound_details", sound_id=sound_id, **{"from": "my-sounds"}))
+
+
+@app.post("/sounds/<int:sound_id>/copyright-check")
+def recheck_sound_copyright(sound_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login"))
+    if not valid_csrf_token():
+        abort(400)
+    if not can_manage_copyright():
+        abort(403)
+
+    with closing(open_database()) as connection:
+        sound = connection.execute(
+            'SELECT 1 FROM "Sound" WHERE "soundID" = ?',
+            (sound_id,),
+        ).fetchone()
+    if sound is None:
+        abort(404)
+
+    check_sound_copyright(sound_id)
+    return redirect(url_for("sound_details", sound_id=sound_id, **{"from": "my-sounds"}))
 
 
 @app.post("/sounds/<int:sound_id>/delete")
@@ -521,38 +806,6 @@ def download_sound(sound_id):
         conditional=True,
     )
 
-
-UPLOAD_PAGE = """
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upload a sound | Soundroom</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>body{font-family:system-ui,sans-serif;color:#171923}.upload-wrap{max-width:680px;margin:6vh auto;padding:24px}.form-control{margin-bottom:16px}.btn-coral{background:#ff4058;color:#fff;border:0}</style></head>
-<body><main class="container upload-wrap"><a href="/" class="text-decoration-none">&larr; Soundroom</a><h1 class="h2 mt-4">Share a sound</h1><p class="text-secondary">Upload a recording for the community to discover and download.</p>
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-<form method="post" enctype="multipart/form-data"><label class="form-label" for="sound_file">Audio file</label><input class="form-control" id="sound_file" name="sound_file" type="file" accept="audio/*" required>
-<label class="form-label" for="title">Title</label><input class="form-control" id="title" name="title" maxlength="120" placeholder="A clear, descriptive title" required>
-<label class="form-label" for="categoryID">Category</label><select class="form-select form-control" id="categoryID" name="categoryID" required><option value="">Choose a category</option>{% for category in categories %}<option value="{{ category.categoryID }}">{{ category.groupName }} / {{ category.name }}</option>{% endfor %}</select>
-<label class="form-label" for="licenseType">License</label><select class="form-select form-control" id="licenseType" name="licenseType" required><option value="">Choose a license</option>{% for value, label in license_options.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
-<label class="form-label" for="tags">Tags</label><input class="form-control" id="tags" name="tags" maxlength="500" placeholder="ambient, field recording, rain">
-<label class="form-label" for="description">Description</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="500" placeholder="How was this sound made?"></textarea>
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<button class="btn btn-coral px-4" type="submit">Upload sound</button></form></main></body></html>
-"""
-
-
-SOUND_PAGE = """
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ sound.title }} | Soundroom</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>body{color:#171923;background:#fff}.detail-wrap{max-width:920px}.eyebrow{color:#687083;font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.sound-player{padding:20px 0;border-top:1px solid #e8e9ed;border-bottom:1px solid #e8e9ed}.waveform{--waveform-color:#56a978;display:block;width:100%;height:82px;margin-bottom:8px}.download-icon-button{display:inline-grid;width:36px;height:36px;padding:0;place-items:center}.download-icon-button svg{width:18px;height:18px}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:#e8e9ed;border:1px solid #e8e9ed}.metadata div{padding:14px;background:#fff}.metadata dt{color:#687083;font-size:.78rem;font-weight:600}.metadata dd{margin:4px 0 0;font-weight:600}.tag-link{display:inline-block;padding:4px 10px;border:1px solid #e3e5e9;border-radius:999px;color:#434b5d;font-size:.86rem}</style></head>
-<body><main class="container detail-wrap py-4 py-md-5"><a href="{{ back_url }}" class="text-decoration-none">&larr; {{ back_label }}</a>
-<header class="py-4"><p class="eyebrow mb-2">{{ sound.category }} · {{ sound.fileType|upper }}</p><h1 class="display-6 fw-bold">{{ sound.title }}</h1><p class="text-secondary mb-0">Uploaded by {{ sound.username }} on {{ sound.uploaded }}</p></header>
-<section class="sound-player" aria-label="Sound player"><canvas class="waveform" data-audio-waveform role="img" aria-label="Waveform for {{ sound.title }}"></canvas><audio class="w-100" controls preload="metadata" src="{{ sound.audio_url }}">Your browser does not support audio playback.</audio></section>
-<div class="d-flex flex-wrap gap-2 align-items-center py-3"><a class="btn btn-dark download-icon-button" href="{{ sound.download_url }}" aria-label="Download {{ sound.title }}" title="Download {{ sound.title }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path></svg></a><span class="text-secondary small">{{ sound.downloads }} downloads · {{ sound.previews }} previews</span></div>
-<section class="py-3"><h2 class="h5">About this sound</h2><p class="mb-0">{{ sound.description or 'No description provided.' }}</p></section>
-<section class="py-3"><h2 class="h5">Tags</h2><div class="d-flex flex-wrap gap-2">{% for tag in sound.tags.split(',') %}<a class="tag-link" href="{{ url_for('search_sounds', q=tag.strip()) }}">{{ tag.strip() }}</a>{% endfor %}</div></section>
-<section class="py-3"><h2 class="h5">Audio details</h2><dl class="metadata mb-0"><div><dt>Duration</dt><dd>{{ sound.duration }}</dd></div><div><dt>File size</dt><dd>{{ sound.fileSizeLabel }}</dd></div><div><dt>Format</dt><dd>{{ sound.fileType|upper }}</dd></div><div><dt>Sample rate</dt><dd>{{ sound.sampleRateKHz }}</dd></div><div><dt>Bit depth</dt><dd>{{ sound.bitDepth ~ ' bit' if sound.bitDepth else 'Not reported' }}</dd></div><div><dt>Channels</dt><dd>{{ sound.channels }} {{ 'channel' if sound.channels == 1 else 'channels' }}</dd></div><div><dt>Category</dt><dd>{{ sound.category }}</dd></div><div><dt>License</dt><dd>{{ sound.licenseType }}</dd></div></dl></section>
-</main><script src="{{ url_for('static', filename='audio-waveform.js') }}" defer></script></body></html>
-"""
 
 
 if __name__ == "__main__":

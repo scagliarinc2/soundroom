@@ -50,7 +50,7 @@
             <a class="brand" href="/" aria-label="Soundroom home"><span class="brand-name">sound<span>room</span></span></a>
             <div class="d-flex align-items-center gap-3">
                 <a class="nav-link" href="{{ url_for('browse_sounds') }}">Sounds</a>
-                <a class="nav-link" href="{{ url_for('my_tags') }}">My Tags</a>
+                <a class="nav-link" href="{{ url_for('my_tags') }}">My Uploads</a>
                 {% if session.get('user_id') %}
                 <span class="d-none d-sm-inline small fw-semibold">{{ session.get('username') }}</span>
                 {% else %}
