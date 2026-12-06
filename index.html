@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Find, share, and download field recordings, samples, and sound effects.">
+    <title>Soundroom | Find your next sound</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --ink: #171923;
+            --muted: #737989;
+            --line: #e8e9ed;
+            --paper: #fff;
+            --wash: #f5f5f8;
+            --lime: #c9ef55;
+            --coral: #ff4058;
+            --blue: #4777e8;
+        }
+
+        * { letter-spacing: 0; }
+        body { color: var(--ink); background: var(--paper); font-family: "DM Sans", sans-serif; }
+        h1, h2, h3, .brand, .sound-title { font-family: "Space Grotesk", sans-serif; }
+        a { color: inherit; text-decoration: none; }
+        .site-header { border-bottom: 1px solid var(--line); }
+        .header-inner { min-height: 78px; }
+        .brand { display: inline-flex; align-items: center; gap: 7px; font-size: 1.55rem; font-weight: 700; }
+        .brand-name span { color: var(--coral); }
+        .brand-wave { display: flex; align-items: center; gap: 2px; height: 27px; }
+        .brand-wave i { display: block; width: 3px; border-radius: 2px; background: var(--ink); }
+        .brand-wave i:nth-child(1), .brand-wave i:nth-child(9) { height: 9px; }
+        .brand-wave i:nth-child(2), .brand-wave i:nth-child(8) { height: 18px; }
+        .brand-wave i:nth-child(3), .brand-wave i:nth-child(7) { height: 26px; }
+        .brand-wave i:nth-child(4), .brand-wave i:nth-child(6) { height: 15px; }
+        .brand-wave i:nth-child(5) { height: 22px; }
+        .nav-link { color: #51586b; font-size: .94rem; font-weight: 600; }
+        .nav-link:hover { color: var(--coral); }
+        .btn-pill { border-radius: 999px; font-weight: 700; padding: .68rem 1.35rem; }
+        .btn-dark { background: var(--ink); border-color: var(--ink); }
+        .btn-coral { color: white; background: var(--coral); border: 1px solid var(--coral); }
+        .btn-coral:hover { color: white; background: #e82f49; border-color: #e82f49; }
+        .hero { padding: 62px 0 52px; text-align: center; }
+        .hero h1 { font-size: clamp(2.2rem, 5vw, 3.15rem); font-weight: 700; letter-spacing: -.04em; }
+        .hero p { color: var(--muted); margin: 12px auto 28px; }
+        .search-form { max-width: 700px; margin: 0 auto; }
+        .search-field { display: flex; align-items: center; gap: 12px; background: var(--wash); border: 1px solid transparent; border-radius: 999px; padding: 5px 7px 5px 20px; }
+        .search-field:focus-within { border-color: #aab9e6; box-shadow: 0 0 0 3px #4777e81a; }
+        .search-field input { min-width: 0; flex: 1; background: transparent; border: 0; outline: 0; padding: 11px 0; }
+        .search-field input::placeholder { color: #777e8d; }
+        .search-submit { display: grid; width: 42px; height: 42px; place-items: center; border: 0; border-radius: 50%; color: white; background: var(--ink); }
+        .quick-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+        .quick-tags a { color: #62697a; font-size: .82rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+        .quick-tags a:hover { border-color: var(--coral); color: var(--coral); }
+        .content-grid { padding-top: 10px; padding-bottom: 70px; }
+        .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+        .section-heading h2 { margin: 0; font-size: 1.45rem; font-weight: 700; }
+        .text-link { color: #495f9f; font-size: .9rem; font-weight: 600; }
+        .sound-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 23px 18px; }
+        .sound-card { min-width: 0; }
+        .waveform { position: relative; display: flex; align-items: center; gap: 2px; height: 82px; overflow: hidden; }
+        .waveform::before { position: absolute; z-index: 1; top: 50%; right: 0; left: 0; height: 1px; background: #dbdce2; content: ""; }
+        .waveform span { z-index: 2; flex: 1 1 2px; min-width: 2px; border-radius: 2px; background: linear-gradient(180deg, #a9d743, #56cb72); }
+        .waveform span:nth-child(16n + 1) { height: 26%; }
+        .waveform span:nth-child(16n + 2) { height: 43%; }
+        .waveform span:nth-child(16n + 3) { height: 34%; }
+        .waveform span:nth-child(16n + 4) { height: 58%; }
+        .waveform span:nth-child(16n + 5) { height: 48%; }
+        .waveform span:nth-child(16n + 6) { height: 78%; }
+        .waveform span:nth-child(16n + 7) { height: 61%; }
+        .waveform span:nth-child(16n + 8) { height: 39%; }
+        .waveform span:nth-child(16n + 9) { height: 69%; }
+        .waveform span:nth-child(16n + 10) { height: 51%; }
+        .waveform span:nth-child(16n + 11) { height: 83%; }
+        .waveform span:nth-child(16n + 12) { height: 46%; }
+        .waveform span:nth-child(16n + 13) { height: 63%; }
+        .waveform span:nth-child(16n + 14) { height: 32%; }
+        .waveform span:nth-child(16n + 15) { height: 73%; }
+        .waveform span:nth-child(16n) { height: 42%; }
+        .waveform.wave-blue span { background: linear-gradient(180deg, #83b9ee, #6483dc); }
+        .waveform.wave-coral span { background: linear-gradient(180deg, #f8cc64, #ff765f); }
+        .waveform.wave-lime span { background: linear-gradient(180deg, #d6e84b, #5fc982); }
+        .sound-controls { display: flex; align-items: center; justify-content: space-between; margin-top: -1px; color: var(--muted); font-size: .78rem; }
+        .play-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 50%; color: var(--ink); background: transparent; }
+        .play-button:hover { background: var(--wash); }
+        .play-button svg { width: 16px; height: 16px; }
+        .sound-title { display: block; overflow: hidden; margin: 8px 0 3px; font-size: .98rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+        .sound-author { color: var(--coral); font-size: .87rem; }
+        .sound-meta { display: flex; gap: 10px; margin-top: 6px; color: var(--muted); font-size: .8rem; }
+        .sound-description { display: -webkit-box; overflow: hidden; margin: 7px 0 0; color: #444958; font-size: .86rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+        .side-section { padding: 0 0 24px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+        .side-section h2 { margin: 0 0 12px; font-size: 1.18rem; font-weight: 700; }
+        .side-section p { color: var(--muted); font-size: .9rem; line-height: 1.6; }
+        .daily-wave { margin: 14px 0 3px; }
+        .daily-wave .waveform { height: 48px; }
+        .daily-reveal { display: block; margin: 10px auto 0; border: 0; background: transparent; color: #68728c; font-size: .85rem; }
+        .daily-answer { display: none; padding: 9px 12px; border-radius: 6px; background: var(--wash); font-size: .87rem; }
+        .daily-answer.is-visible { display: block; }
+        .upload-panel { padding: 21px; border-radius: 8px; background: #f3f6e8; }
+        .upload-panel h2 { margin-bottom: 7px; }
+        .upload-panel p { margin-bottom: 15px; }
+        .upload-panel .btn { width: 100%; }
+        .feature-strip { margin-top: 36px; padding: 23px 25px; border: 1px solid #dfe1e6; }
+        .feature-strip h2 { margin: 0 0 7px; font-size: 1.22rem; font-weight: 700; }
+        .feature-strip p { max-width: 700px; margin: 0; color: var(--muted); font-size: .9rem; }
+        .site-footer { padding: 22px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
+        @media (max-width: 767.98px) {
+            .header-inner { min-height: 68px; }
+            .hero { padding: 43px 0 38px; }
+            .sound-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
+            .side-column { margin-top: 36px; }
+        }
+        @media (max-width: 479.98px) {
+            .sound-grid { grid-template-columns: 1fr; }
+            .brand { font-size: 1.3rem; }
+            .header-actions .btn { padding: .53rem .8rem; font-size: .84rem; }
+            .hero h1 { font-size: 2.15rem; }
+        }
+    </style>
+</head>
+<body>
+    {% set latest_sounds = sounds|default([
+        {'title': '183 BPM Industrial Drum Loop #2', 'username': 'looplicator', 'duration': '0:10', 'uploaded': '9 minutes ago', 'description': 'A driving industrial drum loop, ready to drop into your next track.', 'tags': 'drums industrial loop', 'wave': 'wave-lime'},
+        {'title': 'Hip-Hop Child Vocal One-shot', 'username': 'CAT-FOX_ALEX', 'duration': '0:04', 'uploaded': '2 hours, 38 minutes ago', 'description': 'A bright, playful vocal one-shot with a little room to shape.', 'tags': 'vocal hip-hop one-shot', 'wave': 'wave-blue'},
+        {'title': 'Entrance of Philae Temple', 'username': 'kevp888', 'duration': '6:01', 'uploaded': '7 hours, 10 minutes ago', 'description': 'Binaural ambience recorded at the entrance of Philae Temple.', 'tags': 'field-recording ambience egypt', 'wave': 'wave-coral'},
+        {'title': 'Rain on a metal roof', 'username': 'northwindow', 'duration': '1:24', 'uploaded': 'yesterday', 'description': 'Steady rain tapping against a corrugated roof at dusk.', 'tags': 'rain field-recording texture', 'wave': 'wave-blue'},
+        {'title': 'Warm analog synth pulse', 'username': 'mara_sounds', 'duration': '0:18', 'uploaded': 'yesterday', 'description': 'A soft pulsing synth texture with a slow filter movement.', 'tags': 'synth loop electronic', 'wave': 'wave-lime'},
+        {'title': 'Subway doors closing', 'username': 'citytakes', 'duration': '0:07', 'uploaded': '2 days ago', 'description': 'A close, clean recording of train doors and a departure chime.', 'tags': 'city train foley', 'wave': 'wave-coral'}
+    ]) %}
+    {% set featured_sound = daily_sound|default({'title': 'Tiny forest stream', 'username': 'fieldnotes', 'duration': '0:12', 'wave': 'wave-lime'}) %}
+
+    <header class="site-header">
+        <nav class="container header-inner d-flex align-items-center justify-content-between" aria-label="Main navigation">
+            <a class="brand" href="/" aria-label="Soundroom home">
+                <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="brand-name">sound<span>room</span></span>
+            </a>
+            <div class="d-flex align-items-center gap-2 gap-md-4">
+                <div class="d-none d-md-flex align-items-center gap-3">
+                    <a class="nav-link" href="/sounds">Sounds</a>
+                    <a class="nav-link" href="/tags">Tags</a>
+                </div>
+                <div class="header-actions d-flex align-items-center gap-2">
+                    {% if session.get('user_id') %}
+                    <span class="d-none d-sm-inline small fw-semibold">{{ session.get('username') }}</span>
+                    <form method="post" action="{{ url_for('logout') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="btn btn-dark btn-pill" type="submit">Log out</button>
+                    </form>
+                    {% else %}
+                    <a class="btn btn-dark btn-pill" href="{{ url_for('login') }}">Log in</a>
+                    <a class="btn btn-coral btn-pill" href="{{ url_for('register') }}">Join</a>
+                    {% endif %}
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero container">
+            <h1>Find the sound you&rsquo;re looking for.</h1>
+            <p>A community-powered library of sounds, samples, and recordings.</p>
+            <form class="search-form" action="/search" method="get" role="search">
+                <label class="visually-hidden" for="sound-search">Search sounds</label>
+                <div class="search-field">
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+                    <input id="sound-search" type="search" name="q" placeholder="Search sounds..." value="{{ request.args.get('q', '') if request is defined else '' }}">
+                    <button class="search-submit" type="submit" aria-label="Search">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 12 14 0M13 6l6 6-6 6"></path></svg>
+                    </button>
+                </div>
+            </form>
+            <div class="quick-tags" aria-label="Popular searches">
+                <a href="/search?q=drums">drums</a><a href="/search?q=ambience">ambience</a><a href="/search?q=synth">synth</a><a href="/search?q=field+recording">field recordings</a>
+            </div>
+        </section>
+
+        <section class="container content-grid">
+            <div class="row g-5">
+                <div class="col-lg-9">
+                    <div class="section-heading">
+                        <h2>Latest additions</h2>
+                        <a class="text-link" href="/sounds">Browse all <span aria-hidden="true">&rarr;</span></a>
+                    </div>
+                    <div class="sound-grid">
+                        {% for sound in latest_sounds %}
+                        <article class="sound-card">
+                            <div class="waveform {{ sound.wave|default('wave-lime') }}" aria-hidden="true">
+                                {% for height in range(48) %}
+                                <span></span>
+                                {% endfor %}
+                            </div>
+                            <div class="sound-controls">
+                                {% if sound.audio_url %}
+                                <audio class="sound-audio" preload="none" src="{{ sound.audio_url }}"></audio>
+                                <button class="play-button preview-button" type="button" aria-label="Play {{ sound.title }}">
+                                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"></path></svg>
+                                </button>
+                                {% else %}
+                                <span class="text-secondary">Preview unavailable</span>
+                                {% endif %}
+                                <span>{{ sound.duration }}</span>
+                            </div>
+                            {% if sound.id %}
+                            <a class="sound-title" href="/sounds/{{ sound.id }}" title="{{ sound.title }}">{{ sound.title }}</a>
+                            {% else %}
+                            <span class="sound-title" title="{{ sound.title }}">{{ sound.title }}</span>
+                            {% endif %}
+                            <span class="sound-author">{{ sound.username }}</span>
+                            <div class="sound-meta"><span>{{ sound.uploaded|default('Recently added') }}</span><span>{{ sound.downloads|default(0) }} downloads</span></div>
+                            <p class="sound-description">{{ sound.description|default('Listen, download, and make something new with this community sound.') }}</p>
+                            <div class="d-flex align-items-center justify-content-between mt-2">
+                                <span class="small text-secondary">{{ sound.tags|default('sound sample') }}</span>
+                                {% if sound.download_url %}<a class="text-link small" href="{{ sound.download_url }}" aria-label="Download {{ sound.title }}">Download</a>{% endif %}
+                            </div>
+                        </article>
+                        {% else %}
+                        <p class="text-secondary">No sounds to show yet. Be the first to share one.</p>
+                        {% endfor %}
+                    </div>
+                    <section class="feature-strip" aria-labelledby="feature-heading">
+                        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                            <div>
+                                <h2 id="feature-heading">Make something with the community</h2>
+                                <p>Discover new recordings, trade ideas, and give your next track an unexpected texture.</p>
+                            </div>
+                            <a class="btn btn-outline-dark btn-pill flex-shrink-0" href="/community">Explore community</a>
+                        </div>
+                    </section>
+                </div>
+
+                <aside class="col-lg-3 side-column" aria-label="Featured sounds and contribute">
+                    <section class="side-section">
+                        <h2>Random sound of the day</h2>
+                        <p>Can you guess what this sound is?</p>
+                        <div class="daily-wave">
+                            <div class="waveform {{ featured_sound.wave|default('wave-lime') }}" aria-hidden="true">
+                                {% for height in range(34) %}<span></span>{% endfor %}
+                            </div>
+                            <div class="sound-controls"><span></span><span>{{ featured_sound.duration|default('0:12') }}</span></div>
+                        </div>
+                        {% if featured_sound.audio_url %}
+                        <audio class="sound-audio" id="daily-audio" preload="none" src="{{ featured_sound.audio_url }}"></audio>
+                        <button class="play-button preview-button" type="button" aria-label="Play sound of the day"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"></path></svg></button>
+                        {% endif %}
+                        <button class="daily-reveal" type="button" aria-expanded="false">Reveal sound details</button>
+                        <div class="daily-answer" id="daily-answer">{{ featured_sound.title }} <span class="text-secondary">by {{ featured_sound.username }}</span></div>
+                    </section>
+                    <section class="side-section">
+                        <h2>Enjoying Soundroom?</h2>
+                        <p>Help keep the library open and independent. Every contribution supports the community.</p>
+                        <a class="text-link" href="/support">Support the library <span aria-hidden="true">&rarr;</span></a>
+                    </section>
+                    <section class="upload-panel">
+                        <h2 class="h5">Have a sound to share?</h2>
+                        <p class="mb-0">Add your recording to the library and let others build with it.</p>
+                        <a class="btn btn-coral btn-pill mt-3" href="/upload">Upload a sound <span aria-hidden="true">+</span></a>
+                    </section>
+                </aside>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container d-flex flex-column flex-sm-row justify-content-between gap-2">
+            <span>&copy; {{ current_year|default(2026) }} Soundroom community library</span>
+            <div class="d-flex gap-3"><a href="/about">About</a><a href="/guidelines">Guidelines</a><a href="/privacy">Privacy</a></div>
+        </div>
+    </footer>
+
+    <script>
+        document.querySelectorAll('.preview-button').forEach((button) => {
+            button.addEventListener('click', () => {
+                const audio = button.parentElement.querySelector('audio') || document.getElementById('daily-audio');
+                if (!audio) return;
+                document.querySelectorAll('.sound-audio').forEach((otherAudio) => {
+                    if (otherAudio !== audio) {
+                        otherAudio.pause();
+                        otherAudio.currentTime = 0;
+                    }
+                });
+                if (audio.paused) audio.play();
+                else audio.pause();
+            });
+        });
+
+        const revealButton = document.querySelector('.daily-reveal');
+        const dailyAnswer = document.getElementById('daily-answer');
+        revealButton.addEventListener('click', () => {
+            const isVisible = dailyAnswer.classList.toggle('is-visible');
+            revealButton.setAttribute('aria-expanded', String(isVisible));
+            revealButton.textContent = isVisible ? 'Hide sound details' : 'Reveal sound details';
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

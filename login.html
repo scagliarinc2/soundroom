@@ -1,0 +1,20 @@
+{% extends "auth_base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1 id="page-title">Welcome back</h1>
+<p class="auth-intro mb-4">Log in to your Soundroom account.</p>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="{{ url_for('login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="mb-3">
+        <label class="form-label" for="identity">Username or email</label>
+        <input class="form-control" id="identity" name="identity" type="text" autocomplete="username" required autofocus>
+    </div>
+    <div class="mb-4">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-coral w-100" type="submit">Log in</button>
+</form>
+<p class="auth-footer text-center mt-4 mb-0">New to Soundroom? <a href="{{ url_for('register') }}">Create an account</a></p>
+{% endblock %}
