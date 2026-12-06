@@ -25,6 +25,7 @@ from werkzeug.utils import secure_filename
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "sql" / "soundroom.sqlite"
 SCHEMA_PATH = BASE_DIR / "sql" / "schema.sql"
+ADMIN_USERS_PATH = BASE_DIR / "admin_users.json"
 ALLOWED_EXTENSIONS = {"flac", "m4a", "mp3", "ogg", "wav"}
 COPYRIGHT_STATUS_LABELS = {
     0: "Unchecked",
@@ -66,8 +67,31 @@ def valid_csrf_token():
     return bool(expected and supplied) and hmac.compare_digest(expected, supplied)
 
 
+def load_admin_usernames():
+    try:
+        config = json.loads(ADMIN_USERS_PATH.read_text(encoding="utf-8"))
+        usernames = config.get("adminUsers", [])
+        if not isinstance(usernames, list):
+            return set()
+        return {
+            str(username).strip().casefold()
+            for username in usernames
+            if isinstance(username, str) and username.strip()
+        }
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return set()
+
+
+ADMIN_USERNAMES = load_admin_usernames()
+
+
+def is_administrator():
+    username = str(session.get("username", "")).strip().casefold()
+    return bool(username and username in ADMIN_USERNAMES)
+
+
 def can_manage_copyright():
-    return str(session.get("username", "")).strip().casefold() == "camscag"
+    return is_administrator()
 
 
 def open_database():
@@ -94,6 +118,19 @@ def initialize_database():
             if column_name not in existing_columns:
                 connection.execute(statement)
         connection.commit()
+
+
+def get_quick_tags(limit=5):
+    with closing(open_database()) as connection:
+        rows = connection.execute(
+            'SELECT DISTINCT t."name" '
+            'FROM "Tag" AS t '
+            'JOIN "Sound_Tag" AS st ON st."tagID" = t."tagID" '
+            'ORDER BY RANDOM() '
+            'LIMIT ?',
+            (limit,),
+        ).fetchall()
+    return [row["name"] for row in rows]
 
 
 def get_categories():
@@ -352,7 +389,11 @@ def find_user(identity):
 
 @app.get("/")
 def home():
-    return render_template("index.html", sounds=get_sounds())
+    return render_template(
+        "index.html",
+        sounds=get_sounds(),
+        quick_tags=get_quick_tags(5),
+    )
 
 
 @app.get("/sounds")
@@ -402,20 +443,8 @@ def my_tags():
     if not user_id:
         return redirect(url_for("login"))
 
-    with closing(open_database()) as connection:
-        tags = connection.execute(
-            'SELECT t."name", COUNT(DISTINCT s."soundID") AS "soundCount" '
-            'FROM "Tag" AS t '
-            'JOIN "Sound_Tag" AS st ON st."tagID" = t."tagID" '
-            'JOIN "Sound" AS s ON s."soundID" = st."soundID" '
-            'WHERE s."userID" = ? '
-            'GROUP BY t."tagID", t."name" '
-            'ORDER BY t."name" COLLATE NOCASE',
-            (user_id,),
-        ).fetchall()
     return render_template(
         "my_uploads.html",
-        tags=tags,
         sounds=get_sounds(user_id=user_id),
         username=session.get("username", ""),
     )

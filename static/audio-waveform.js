@@ -40,7 +40,7 @@
 
         const playheadWidth = Math.max(2, Math.round(2 * pixelRatio));
         const playheadX = Math.min(width - playheadWidth, Math.round(progress * (width - playheadWidth)));
-        context.fillStyle = '#ff4058';
+        context.fillStyle = '#f1e4e8';
         context.fillRect(playheadX, 0, playheadWidth, height);
     }
 
@@ -140,7 +140,7 @@
 
     function queueWaveform(canvas) {
         if (canvas.dataset.waveformState) return;
-        const audio = canvas.closest('.sound-card, .sound-player')?.querySelector('audio');
+        const audio = canvas.closest('.sound-card, .sound-player, .upload-row')?.querySelector('audio');
         if (!audio || !(audio.currentSrc || audio.src)) {
             canvas.dataset.waveformState = 'unavailable';
             return;
@@ -151,7 +151,57 @@
         processQueue();
     }
 
-    canvases.forEach((canvas) => renderCanvas(canvas));
+    canvases.forEach((canvas) => {
+        const row = canvas.closest('.upload-row, .sound-card, .sound-player');
+        const audio = row?.querySelector('audio');
+        const playButton = row?.querySelector('.upload-play-button, .shared-play-button');
+        const timeLabel = row?.querySelector('.upload-player-time, .shared-player-time');
+
+        if (row && audio && playButton) {
+            const formatTime = (seconds) => {
+                if (!Number.isFinite(seconds)) return '0:00';
+                const total = Math.max(0, Math.floor(seconds));
+                return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+            };
+
+            const updatePlayer = () => {
+                playButton.classList.toggle('is-playing', !audio.paused && !audio.ended);
+                playButton.setAttribute('aria-label', audio.paused ? `Play ${row.querySelector('[aria-label^="Waveform for"]')?.getAttribute('aria-label')?.replace('Waveform for ', '') || 'sound'}` : 'Pause sound');
+                if (timeLabel && Number.isFinite(audio.duration)) {
+                    timeLabel.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+                }
+            };
+
+            playButton.addEventListener('click', () => {
+                if (audio.paused) {
+                    document.querySelectorAll('audio.sound-audio, .sound-card audio, .sound-player audio, .upload-row audio').forEach((otherAudio) => {
+                        if (otherAudio !== audio) {
+                            otherAudio.pause();
+                            otherAudio.currentTime = 0;
+                        }
+                    });
+                    audio.play().catch(() => {});
+                } else {
+                    audio.pause();
+                }
+            });
+
+            canvas.addEventListener('click', (event) => {
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                const bounds = canvas.getBoundingClientRect();
+                const fraction = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+                audio.currentTime = fraction * audio.duration;
+                renderCanvas(canvas);
+            });
+
+            ['play', 'pause', 'ended', 'timeupdate', 'seeked', 'loadedmetadata', 'durationchange'].forEach((eventName) => {
+                audio.addEventListener(eventName, updatePlayer);
+            });
+            updatePlayer();
+        }
+
+        renderCanvas(canvas);
+    });
 
     if ('IntersectionObserver' in window) {
         const observer = new IntersectionObserver((entries) => {

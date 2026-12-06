@@ -1,0 +1,16 @@
+body { min-height: 100vh; color: var(--ink); font-family: "DM Sans", sans-serif; background-color: var(--auth-background); background-image: linear-gradient(135deg, var(--auth-pattern) 1px, transparent 1px), linear-gradient(45deg, var(--auth-pattern) 1px, transparent 1px); background-size: 30px 30px; }
+h1, .brand { font-family: "Space Grotesk", sans-serif; }
+.auth-shell { min-height: 100vh; padding: 28px 16px; }
+.brand { display: inline-block; color: var(--ink); font-size: 1.45rem; font-weight: 700; }
+.brand span { color: var(--coral); }
+.auth-panel { width: min(100%, 460px); padding: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); box-shadow: 0 16px 48px #2023310d; }
+.auth-panel h1 { font-size: 1.8rem; font-weight: 700; }
+.auth-intro { color: var(--muted); }
+.form-label { font-size: .9rem; font-weight: 600; }
+.form-control { min-height: 46px; border-color: var(--form-border); border-radius: 5px; }
+.form-control:focus { border-color: #8ca4e5; box-shadow: 0 0 0 .2rem #4777e81a; }
+.btn-coral { min-height: 46px; border: 0; border-radius: 999px; color: var(--ink); background: var(--coral); font-weight: 700; }
+.btn-coral:hover { color: var(--paper); background: var(--coral-hover); }
+.auth-footer { color: var(--muted); font-size: .9rem; }
+.auth-footer a { color: var(--link-text); font-weight: 700; text-decoration: none; }
+@media (max-width: 480px) { .auth-panel { padding: 27px 22px; } }

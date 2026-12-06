@@ -1,40 +1,14 @@
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Account{% endblock %} | Soundroom</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root { --ink: #171923; --muted: #737989; --coral: #ff4058; --line: #e8e9ed; }
-        body { min-height: 100vh; color: var(--ink); font-family: "DM Sans", sans-serif; background-color: #f7f7f9; background-image: linear-gradient(135deg, #eceef2 1px, transparent 1px), linear-gradient(45deg, #eceef2 1px, transparent 1px); background-size: 30px 30px; }
-        h1, .brand { font-family: "Space Grotesk", sans-serif; }
-        .auth-shell { min-height: 100vh; padding: 28px 16px; }
-        .brand { display: inline-block; color: var(--ink); font-size: 1.45rem; font-weight: 700; }
-        .brand span { color: var(--coral); }
-        .auth-panel { width: min(100%, 460px); padding: 34px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 16px 48px #2023310d; }
-        .auth-panel h1 { font-size: 1.8rem; font-weight: 700; }
-        .auth-intro { color: var(--muted); }
-        .form-label { font-size: .9rem; font-weight: 600; }
-        .form-control { min-height: 46px; border-color: #dfe1e6; border-radius: 5px; }
-        .form-control:focus { border-color: #8ca4e5; box-shadow: 0 0 0 .2rem #4777e81a; }
-        .btn-coral { min-height: 46px; border: 0; border-radius: 999px; color: #fff; background: var(--coral); font-weight: 700; }
-        .btn-coral:hover { color: #fff; background: #e82f49; }
-        .auth-footer { color: var(--muted); font-size: .9rem; }
-        .auth-footer a { color: #405992; font-weight: 700; text-decoration: none; }
-        @media (max-width: 480px) { .auth-panel { padding: 27px 22px; } }
-    </style>
-</head>
-<body>
-    <main class="auth-shell d-flex flex-column align-items-center justify-content-center gap-4">
-        <a class="brand" href="{{ url_for('home') }}">sound<span>room</span></a>
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">{% endblock %}
+{% block content %}
+    <div class="auth-shell d-flex flex-column align-items-center justify-content-center gap-4">
+        <a class="brand" href="{{ url_for('home') }}">our<span>Frequency</span></a>
         <section class="auth-panel" aria-labelledby="page-title">
-            {% block content %}{% endblock %}
+            {% block auth_content %}{% endblock %}
         </section>
-        <a class="auth-footer text-decoration-none" href="{{ url_for('home') }}">&larr; Back to Soundroom</a>
-    </main>
-</body>
-</html>
+        <a class="back-link" href="{{ url_for('home') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg><span>Back to ourFrequency</span></a>
+    </div>
+{% endblock %}

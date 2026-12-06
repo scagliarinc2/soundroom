@@ -1,7 +1,7 @@
 {% extends "auth_base.html" %}
 {% block title %}Create account{% endblock %}
-{% block content %}
-<h1 id="page-title">Join Soundroom</h1>
+{% block auth_content %}
+<h1 id="page-title">Join ourFrequency</h1>
 <p class="auth-intro mb-4">Create an account to share and collect sounds.</p>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
 <form method="post" action="{{ url_for('register') }}">
