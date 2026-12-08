@@ -68,6 +68,34 @@ class UploadBatchTests(unittest.TestCase):
             "csrf_token": "test-csrf-token",
         }
 
+    def create_sound_owned_by_another_user(self):
+        files = [(io.BytesIO(b"sample audio"), "sample.wav")]
+        with patch.object(
+            app_module, "extract_audio_metadata", return_value=(1.0, 44100, 1, 16)
+        ):
+            response = self.client.post(
+                "/upload",
+                data=self.upload_form_data(files),
+                content_type="multipart/form-data",
+            )
+        self.assertEqual(response.status_code, 302)
+
+        with app_module.closing(app_module.open_database()) as connection:
+            owner_cursor = connection.execute(
+                'INSERT INTO "User" ("username", "email", "password", "verifiedEmail") '
+                "VALUES (?, ?, ?, 1)",
+                ("another_uploader", "another@example.test", "not-used"),
+            )
+            sound_id = connection.execute(
+                'SELECT "soundID" FROM "Sound"'
+            ).fetchone()["soundID"]
+            connection.execute(
+                'UPDATE "Sound" SET "userID" = ? WHERE "soundID" = ?',
+                (owner_cursor.lastrowid, sound_id),
+            )
+            connection.commit()
+        return sound_id
+
     def test_homepage_shows_a_random_sound_below_the_upload_panel(self):
         random_sound = {
             "id": 14,
@@ -111,6 +139,49 @@ class UploadBatchTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         start_worker.assert_called_once()
+
+    def test_administrator_can_delete_another_users_sound_from_details(self):
+        sound_id = self.create_sound_owned_by_another_user()
+
+        with patch.object(app_module, "is_administrator", return_value=True):
+            detail_response = self.client.get(f"/sounds/{sound_id}")
+            self.assertEqual(detail_response.status_code, 200)
+            self.assertIn(b"Delete sound", detail_response.data)
+
+            response = self.client.post(
+                f"/sounds/{sound_id}/delete",
+                data={"csrf_token": "test-csrf-token"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/sounds"))
+        with app_module.closing(app_module.open_database()) as connection:
+            sound = connection.execute(
+                'SELECT 1 FROM "Sound" WHERE "soundID" = ?',
+                (sound_id,),
+            ).fetchone()
+        self.assertIsNone(sound)
+
+    def test_non_administrator_cannot_delete_another_users_sound(self):
+        sound_id = self.create_sound_owned_by_another_user()
+
+        with patch.object(app_module, "is_administrator", return_value=False):
+            detail_response = self.client.get(f"/sounds/{sound_id}")
+            self.assertEqual(detail_response.status_code, 200)
+            self.assertNotIn(b"Delete sound", detail_response.data)
+
+            response = self.client.post(
+                f"/sounds/{sound_id}/delete",
+                data={"csrf_token": "test-csrf-token"},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        with app_module.closing(app_module.open_database()) as connection:
+            sound = connection.execute(
+                'SELECT 1 FROM "Sound" WHERE "soundID" = ?',
+                (sound_id,),
+            ).fetchone()
+        self.assertIsNotNone(sound)
 
     def test_batch_upload_saves_sounds_tags_and_queued_checks(self):
         files = [

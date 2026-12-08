@@ -378,7 +378,7 @@ def check_sound_copyright(sound_id):
         return None
 
     set_copyright_status(sound_id, 2, "Copyright check in progress.")
-    status, details = check_acrcloud(sound["fileData"], sound["title"], sound["fileType"])
+    status, details = check_acrcloud(sound["fileData"], sound["fileType"])
     set_copyright_status(sound_id, status, details)
     return {"sound_id": sound_id, "status": status, "details": details}
 
@@ -459,7 +459,7 @@ def ensure_copyright_check_worker():
         start_copyright_check_worker()
 
 
-def check_acrcloud(file_data, title, file_type):
+def check_acrcloud(file_data, file_type):
     """Normalize audio when possible and identify it through ACRCloud."""
     access_key = os.environ.get("ACRCLOUD_ACCESS_KEY", "").strip()
     access_secret = os.environ.get("ACRCLOUD_ACCESS_SECRET", "").strip()
@@ -486,7 +486,7 @@ def check_acrcloud(file_data, title, file_type):
     ).decode("ascii")
 
     sample_data = file_data
-    sample_name = f"{title}.{file_type}"
+    sample_name = f"sound.{file_type}"
     with tempfile.TemporaryDirectory() as temp_directory:
         input_path = os.path.join(temp_directory, sample_name)
         output_path = os.path.join(temp_directory, "acrcloud-sample.wav")
@@ -495,20 +495,29 @@ def check_acrcloud(file_data, title, file_type):
                 input_file.write(file_data)
             conversion = subprocess.run(
                 [
-                    "ffmpeg", "-v", "error", "-t", "15", "-i", input_path,
-                    "-vn", "-af", "apad=pad_dur=15,atrim=duration=15", "-ac", "1", "-ar", "16000",
+                    "ffmpeg", "-v", "error", "-i", input_path,
+                    "-vn", "-af",
+                    "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-60dB",
+                    "-t", "12", "-ac", "1", "-ar", "16000",
                     "-acodec", "pcm_s16le", "-y", output_path,
                 ],
                 capture_output=True,
                 timeout=30,
                 check=False,
             )
-            if conversion.returncode == 0 and os.path.isfile(output_path):
+            if conversion.returncode == 0 and os.path.getsize(output_path) > 44:
                 with open(output_path, "rb") as output_file:
                     sample_data = output_file.read()
                 sample_name = "acrcloud-sample.wav"
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+            else:
+                conversion_error = conversion.stderr.decode("utf-8", errors="replace").strip()
+                app.logger.warning(
+                    "Could not normalize audio for ACRCloud (ffmpeg exit %s): %s",
+                    conversion.returncode,
+                    conversion_error or "empty audio output",
+                )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            app.logger.warning("Could not normalize audio for ACRCloud: %s", exc)
 
     try:
         response = requests.post(
@@ -534,6 +543,13 @@ def check_acrcloud(file_data, title, file_type):
     status_code = payload.get("status", {}).get("code")
     if status_code == 1001:
         return 1, "No identifying copyright match found."
+    if status_code == 2004:
+        return (
+            1,
+            "No copyright match detected. ACRCloud couldn't generate a fingerprint; "
+            "this can happen when a clip is too short, mostly silent, or lacks "
+            "recognizable audio, so this result is not definitive copyright clearance.",
+        )
     if status_code != 0:
         status_message = payload.get("status", {}).get("msg", "Unknown ACRCloud error")
         return 4, f"ACRCloud error {status_code}: {status_message}"
@@ -1178,15 +1194,17 @@ def sound_details(sound_id):
         abort(404)
     from_my_sounds = request.args.get("from") == "my-sounds"
     is_owner = bool(session.get("user_id") == sounds[0]["ownerID"])
+    is_admin = can_manage_copyright()
     return render_template(
         "sound_detail.html",
         sound=sounds[0],
         back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
         back_label="My Sounds" if from_my_sounds else "Sounds",
         is_owner=is_owner,
+        can_delete_sound=is_admin,
         categories=get_categories(),
         license_options=LICENSE_OPTIONS,
-        can_manage_copyright=can_manage_copyright(),
+        can_manage_copyright=is_admin,
         csrf_token=csrf_token(),
     )
 
@@ -1277,6 +1295,7 @@ def edit_sound(sound_id):
             back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
             back_label="My Sounds" if from_my_sounds else "Sounds",
             is_owner=True,
+            can_delete_sound=can_manage_copyright(),
             categories=get_categories(),
             license_options=LICENSE_OPTIONS,
             can_manage_copyright=can_manage_copyright(),
@@ -1314,7 +1333,7 @@ def recheck_sound_copyright(sound_id):
 
 @app.post("/sounds/<int:sound_id>/delete")
 def delete_sound(sound_id):
-    """Delete a sound owned by the logged-in user and clean unused tags."""
+    """Delete an owned sound or any sound when requested by an administrator."""
     user_id = session.get("user_id")
     if not user_id:
         return redirect(url_for("login"))
@@ -1322,9 +1341,22 @@ def delete_sound(sound_id):
         abort(400)
 
     with closing(open_database()) as connection:
+        sound = connection.execute(
+            'SELECT "userID" FROM "Sound" WHERE "soundID" = ?',
+            (sound_id,),
+        ).fetchone()
+        if sound is None:
+            abort(404)
+
+        is_owner = sound["userID"] == user_id
+        is_admin = not is_owner and is_administrator()
+        if not is_owner and not is_admin:
+            abort(404)
+
         cursor = connection.execute(
-            'DELETE FROM "Sound" WHERE "soundID" = ? AND "userID" = ?',
-            (sound_id, user_id),
+            'DELETE FROM "Sound" WHERE "soundID" = ? '
+            'AND ("userID" = ? OR ? = 1)',
+            (sound_id, user_id, int(is_admin)),
         )
         if cursor.rowcount:
             connection.execute(
@@ -1334,7 +1366,7 @@ def delete_sound(sound_id):
         connection.commit()
     if cursor.rowcount == 0:
         abort(404)
-    return redirect(url_for("my_tags"))
+    return redirect(url_for("my_tags" if is_owner else "browse_sounds"))
 
 
 @app.get("/files/<int:sound_id>")

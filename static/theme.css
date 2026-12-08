@@ -1,7 +1,7 @@
 :root {
     color-scheme: dark;
     --ink: #fafffd;
-    --muted: #f1e4e8;
+    --muted: #f5ffc6;
     --muted-strong: #aa7bc3;
     --line: #944bbb;
     --line-subtle: #aa7bc3;
@@ -53,6 +53,10 @@ body { background: var(--paper); color: var(--ink); }
 }
 .form-control:disabled,
 .form-select:disabled { background-color: var(--wash); }
+.form-control[type="file"]::file-selector-button {
+    color: var(--paper);
+    background-color: var(--muted);
+}
 option { color: var(--ink); background: var(--surface-raised); }
 .shared-player-controls { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .shared-play-button { display: grid; width: 30px; height: 30px; padding: 0; place-items: center; border: 1px solid var(--line-subtle); border-radius: 50%; color: var(--ink); background: var(--surface-raised); }
@@ -63,7 +67,18 @@ option { color: var(--ink); background: var(--surface-raised); }
 .shared-play-button.is-playing .pause-icon { display: block; }
 .shared-player-time { color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .text-secondary { color: var(--muted) !important; }
+.form-text { color: var(--muted) !important; }
 .text-dark { color: var(--ink) !important; }
+.btn-outline-secondary {
+    color: var(--muted);
+    border-color: var(--muted);
+}
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus {
+    color: var(--paper);
+    background: var(--muted);
+    border-color: var(--muted);
+}
 .btn-dark {
     color: var(--ink);
     background: var(--surface-raised);

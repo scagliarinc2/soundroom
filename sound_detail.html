@@ -31,6 +31,12 @@
                 </svg>
             </a>
             <span class="text-secondary small">{{ sound.downloads }} downloads · {{ sound.previews }} previews</span>
+            {% if can_delete_sound %}
+            <form class="ms-auto" method="post" action="{{ url_for('delete_sound', sound_id=sound.id) }}" onsubmit="return confirm('Delete this sound permanently? This cannot be undone.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="btn btn-outline-danger" type="submit">Delete sound</button>
+            </form>
+            {% endif %}
         </div>
 
         <section class="py-3">
