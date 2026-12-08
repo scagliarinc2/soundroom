@@ -5,39 +5,54 @@
     <section class="container upload-wrap">
         <a class="back-link" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg><span>ourFrequency</span></a>
         <h1 class="h2 mt-4">Share a sound</h1>
-        <p class="text-secondary">Upload a recording for the community to discover and download.</p>
-        {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-        <form method="post" enctype="multipart/form-data">
-            <label class="form-label" for="sound_file">Audio file</label>
-            <input class="form-control" id="sound_file" name="sound_file" type="file" accept="audio/*" required>
+        <p class="text-secondary">Upload one or more recordings. Add shared details once, then customize each title.</p>
+        {% if errors %}
+        <div class="alert alert-danger" role="alert">
+            <p class="fw-semibold mb-2">Nothing was uploaded. Please fix the following:</p>
+            <ul class="mb-0">
+                {% for message in errors %}<li>{{ message }}</li>{% endfor %}
+            </ul>
+            <p class="small mt-2 mb-0">You may need to select the files again after correcting the errors.</p>
+        </div>
+        {% endif %}
+        <form id="sound-upload-form" method="post" enctype="multipart/form-data"
+              data-max-files="{{ max_upload_files }}" data-max-bytes="{{ max_upload_bytes }}">
+            <label class="form-label" for="sound_files">Audio files</label>
+            <input class="form-control" id="sound_files" name="sound_files" type="file" accept="audio/*" multiple required aria-describedby="upload-guidance upload-selection-status">
+            <div class="form-text mb-2" id="upload-guidance">
+                Choose up to {{ max_upload_files }} files, with no more than {{ max_upload_mib }} MiB combined.
+                Supported formats: WAV, MP3, OGG, FLAC, and M4A.
+            </div>
+            <div class="form-text mb-2" id="upload-selection-status" aria-live="polite">No files selected.</div>
+            <ul class="upload-file-list" id="selected-file-list" aria-label="Selected files"></ul>
 
-            <label class="form-label" for="title">Title</label>
-            <input class="form-control" id="title" name="title" maxlength="120" placeholder="A clear, descriptive title" required>
-
-            <label class="form-label" for="categoryID">Category</label>
+            <label class="form-label" for="categoryID">Category for all files</label>
             <select class="form-select form-control" id="categoryID" name="categoryID" required>
                 <option value="">Choose a category</option>
                 {% for category in categories %}
-                <option value="{{ category.categoryID }}">{{ category.groupName }} / {{ category.name }}</option>
+                <option value="{{ category.categoryID }}" {% if form_values.categoryID == category.categoryID|string %}selected{% endif %}>{{ category.groupName }} / {{ category.name }}</option>
                 {% endfor %}
             </select>
 
-            <label class="form-label" for="licenseType">License</label>
+            <label class="form-label" for="licenseType">License for all files</label>
             <select class="form-select form-control" id="licenseType" name="licenseType" required>
                 <option value="">Choose a license</option>
                 {% for value, label in license_options.items() %}
-                <option value="{{ value }}">{{ label }}</option>
+                <option value="{{ value }}" {% if form_values.licenseType == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
 
-            <label class="form-label" for="tags">Tags</label>
-            <input class="form-control" id="tags" name="tags" maxlength="500" placeholder="ambient, field recording, rain">
+            <label class="form-label" for="tags">Tags for all files</label>
+            <input class="form-control" id="tags" name="tags" maxlength="500" value="{{ form_values.tags }}" placeholder="ambient, field recording, rain">
 
-            <label class="form-label" for="description">Description</label>
-            <textarea class="form-control" id="description" name="description" rows="3" maxlength="500" placeholder="How was this sound made?"></textarea>
+            <label class="form-label" for="description">Description for all files</label>
+            <textarea class="form-control" id="description" name="description" rows="3" maxlength="500" placeholder="How were these sounds made?">{{ form_values.description }}</textarea>
 
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button class="btn btn-coral px-4" type="submit">Upload sound</button>
+            <button class="btn btn-coral px-4" id="upload-submit-button" type="submit">Upload sounds</button>
         </form>
     </section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='upload.js') }}" defer></script>
 {% endblock %}

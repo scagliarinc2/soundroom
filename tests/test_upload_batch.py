@@ -1,0 +1,223 @@
+import io
+import shutil
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from queue import Empty
+from unittest.mock import patch
+
+import app as app_module
+
+
+class UploadBatchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original_database_path = app_module.DATABASE_PATH
+        app_module.DATABASE_PATH = Path(self.temp_dir.name) / "test.sqlite"
+        shutil.copy2(
+            app_module.BASE_DIR / "sql" / "soundroom_empty.sqlite",
+            app_module.DATABASE_PATH,
+        )
+        app_module.COPYRIGHT_CHECK_STOP.clear()
+        self.clear_copyright_queue()
+        app_module.app.config["TESTING"] = True
+        self.client = app_module.app.test_client()
+
+        with app_module.closing(app_module.open_database()) as connection:
+            cursor = connection.execute(
+                'INSERT INTO "User" ("username", "email", "password", "verifiedEmail") '
+                "VALUES (?, ?, ?, 1)",
+                ("upload_tester", "upload@example.test", "not-used"),
+            )
+            self.user_id = cursor.lastrowid
+            self.category_id = connection.execute(
+                'SELECT "categoryID" FROM "Category" ORDER BY "categoryID" LIMIT 1'
+            ).fetchone()["categoryID"]
+            connection.commit()
+
+        with self.client.session_transaction() as session:
+            session["user_id"] = self.user_id
+            session["username"] = "upload_tester"
+            session["csrf_token"] = "test-csrf-token"
+
+    def tearDown(self):
+        app_module.COPYRIGHT_CHECK_STOP.set()
+        self.clear_copyright_queue()
+        app_module.DATABASE_PATH = self.original_database_path
+        app_module.app.config["TESTING"] = False
+        self.temp_dir.cleanup()
+
+    @staticmethod
+    def clear_copyright_queue():
+        while True:
+            try:
+                app_module.COPYRIGHT_CHECK_QUEUE.get_nowait()
+                app_module.COPYRIGHT_CHECK_QUEUE.task_done()
+            except Empty:
+                break
+
+    def upload_form_data(self, files):
+        return {
+            "sound_files": files,
+            "file_titles": ["First title", "Second title"][: len(files)],
+            "categoryID": str(self.category_id),
+            "licenseType": "CC0 1.0",
+            "tags": "rain, ambient",
+            "description": "Shared description",
+            "csrf_token": "test-csrf-token",
+        }
+
+    def test_batch_upload_saves_sounds_tags_and_queued_checks(self):
+        files = [
+            (io.BytesIO(b"first audio"), "first.wav"),
+            (io.BytesIO(b"second audio"), "second.wav"),
+        ]
+        with patch.object(
+            app_module, "extract_audio_metadata", return_value=(1.0, 44100, 1, 16)
+        ):
+            response = self.client.post(
+                "/upload", data=self.upload_form_data(files), content_type="multipart/form-data"
+            )
+
+        self.assertEqual(response.status_code, 302)
+        with app_module.closing(app_module.open_database()) as connection:
+            sounds = connection.execute(
+                'SELECT "soundID", "title", "copyrightStatus" '
+                'FROM "Sound" ORDER BY "soundID"'
+            ).fetchall()
+            tag_link_count = connection.execute(
+                'SELECT COUNT(*) FROM "Sound_Tag"'
+            ).fetchone()[0]
+
+        self.assertEqual([sound["title"] for sound in sounds], ["First title", "Second title"])
+        self.assertEqual([sound["copyrightStatus"] for sound in sounds], [2, 2])
+        self.assertEqual(app_module.COPYRIGHT_CHECK_QUEUE.qsize(), 2)
+        self.assertEqual(tag_link_count, 4)
+
+        processed_sound_ids = []
+        checks_complete = threading.Event()
+
+        def finish_check(sound_id):
+            processed_sound_ids.append(sound_id)
+            if len(processed_sound_ids) == 2:
+                checks_complete.set()
+
+        app_module.COPYRIGHT_CHECK_STOP.clear()
+        worker = threading.Thread(
+            target=app_module.process_copyright_check_queue,
+            daemon=True,
+        )
+        try:
+            with patch.object(app_module, "check_sound_copyright", side_effect=finish_check):
+                worker.start()
+                self.assertTrue(checks_complete.wait(3))
+        finally:
+            app_module.COPYRIGHT_CHECK_STOP.set()
+            worker.join(3)
+
+        self.assertFalse(worker.is_alive())
+        self.assertCountEqual(
+            processed_sound_ids, [sound["soundID"] for sound in sounds]
+        )
+        self.assertEqual(app_module.COPYRIGHT_CHECK_QUEUE.qsize(), 0)
+
+    def test_invalid_file_prevents_every_sound_from_being_saved(self):
+        files = [
+            (io.BytesIO(b"valid audio"), "first.wav"),
+            (io.BytesIO(b"unsupported"), "notes.txt"),
+        ]
+        with patch.object(
+            app_module, "extract_audio_metadata", return_value=(1.0, 44100, 1, 16)
+        ):
+            response = self.client.post(
+                "/upload", data=self.upload_form_data(files), content_type="multipart/form-data"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Nothing was uploaded", response.data)
+        with app_module.closing(app_module.open_database()) as connection:
+            sound_count = connection.execute(
+                'SELECT COUNT(*) FROM "Sound"'
+            ).fetchone()[0]
+
+        self.assertEqual(sound_count, 0)
+        self.assertEqual(app_module.COPYRIGHT_CHECK_QUEUE.qsize(), 0)
+
+    def test_existing_single_file_form_remains_supported(self):
+        data = {
+            "sound_file": (io.BytesIO(b"single audio"), "single.wav"),
+            "title": "Single upload",
+            "categoryID": str(self.category_id),
+            "licenseType": "CC0 1.0",
+            "csrf_token": "test-csrf-token",
+        }
+        with patch.object(
+            app_module, "extract_audio_metadata", return_value=(1.0, 44100, 1, 16)
+        ):
+            response = self.client.post(
+                "/upload", data=data, content_type="multipart/form-data"
+            )
+
+        self.assertEqual(response.status_code, 302)
+        with app_module.closing(app_module.open_database()) as connection:
+            title = connection.execute(
+                'SELECT "title" FROM "Sound"'
+            ).fetchone()["title"]
+        self.assertEqual(title, "Single upload")
+
+    def test_combined_size_limit_prevents_database_writes(self):
+        files = [(io.BytesIO(b"sixteen"), "first.wav")]
+        with patch.object(app_module, "MAX_UPLOAD_BATCH_BYTES", 5), patch.object(
+            app_module, "extract_audio_metadata", return_value=(1.0, 44100, 1, 16)
+        ):
+            response = self.client.post(
+                "/upload", data=self.upload_form_data(files), content_type="multipart/form-data"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"combined limit", response.data)
+        with app_module.closing(app_module.open_database()) as connection:
+            sound_count = connection.execute(
+                'SELECT COUNT(*) FROM "Sound"'
+            ).fetchone()[0]
+
+        self.assertEqual(sound_count, 0)
+
+    def test_file_count_limit_prevents_database_writes(self):
+        files = [
+            (io.BytesIO(b"first"), "first.wav"),
+            (io.BytesIO(b"second"), "second.wav"),
+        ]
+        with patch.object(app_module, "MAX_UPLOAD_FILES", 1):
+            response = self.client.post(
+                "/upload", data=self.upload_form_data(files), content_type="multipart/form-data"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Choose no more than 1 file", response.data)
+        with app_module.closing(app_module.open_database()) as connection:
+            sound_count = connection.execute(
+                'SELECT COUNT(*) FROM "Sound"'
+            ).fetchone()[0]
+
+        self.assertEqual(sound_count, 0)
+
+    def test_request_size_limit_returns_upload_guidance(self):
+        original_limit = app_module.app.config["MAX_CONTENT_LENGTH"]
+        app_module.app.config["MAX_CONTENT_LENGTH"] = 100
+        try:
+            response = self.client.post(
+                "/upload",
+                data=self.upload_form_data([(io.BytesIO(b"audio data"), "sound.wav")]),
+                content_type="multipart/form-data",
+            )
+        finally:
+            app_module.app.config["MAX_CONTENT_LENGTH"] = original_limit
+
+        self.assertEqual(response.status_code, 413)
+        self.assertIn(b"50 MiB upload limit", response.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

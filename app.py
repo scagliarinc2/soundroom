@@ -12,29 +12,32 @@ import subprocess
 import tempfile
 import time
 import smtplib
-from threading import Lock
+from queue import Empty, Queue
+from threading import Event, Lock, Thread
 from contextlib import closing
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
-from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 import requests
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "sql" / "soundroom.sqlite"
-SCHEMA_PATH = BASE_DIR / "sql" / "schema.sql"
 ADMIN_USERS_PATH = BASE_DIR / "admin_users.json"
 SECRET_KEY_PATH = BASE_DIR / ".flask_secret_key"
 ALLOWED_EXTENSIONS = {"flac", "m4a", "mp3", "ogg", "wav"}
 HOME_SOUNDS_LIMIT = 6
 SOUND_PAGE_SIZE = 24
+MAX_UPLOAD_FILES = 10
+MAX_UPLOAD_BATCH_BYTES = 48 * 1024 * 1024
 COPYRIGHT_STATUS_LABELS = {
     0: "Unchecked",
     1: "Check passed",
@@ -42,6 +45,9 @@ COPYRIGHT_STATUS_LABELS = {
     3: "Potential match",
     4: "Check failed",
 }
+COPYRIGHT_CHECK_QUEUE = Queue()
+COPYRIGHT_CHECK_STOP = Event()
+COPYRIGHT_CHECK_THREAD = None
 
 LICENSE_OPTIONS = {
     "CC0 1.0": "CC0 1.0 - Public domain dedication",
@@ -53,6 +59,7 @@ LICENSE_OPTIONS = {
     "CC BY-NC-ND 4.0": "CC BY-NC-ND 4.0 - Attribution; non-commercial, no adaptations",
 }
 
+# Cookie security configuration
 def get_secret_key():
     """Return a stable Flask secret key from the environment or local key file."""
     configured_key = os.environ.get("SECRET_KEY", "").strip()
@@ -250,44 +257,42 @@ def open_database():
     return connection
 
 
-def initialize_database():
-    """Create database tables and apply missing copyright columns."""
-    DATABASE_PATH.parent.mkdir(exist_ok=True)
-    with closing(open_database()) as connection:
-        connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-        existing_columns = {
-            row["name"]
-            for row in connection.execute('PRAGMA table_info("Sound")').fetchall()
-        }
-        migrations = {
-            "copyrightStatus": 'ALTER TABLE "Sound" ADD COLUMN "copyrightStatus" INTEGER NOT NULL DEFAULT 0',
-            "copyrightDetails": 'ALTER TABLE "Sound" ADD COLUMN "copyrightDetails" TEXT NOT NULL DEFAULT \'\'',
-            "copyrightCheckedAt": 'ALTER TABLE "Sound" ADD COLUMN "copyrightCheckedAt" TEXT',
-        }
-        for column_name, statement in migrations.items():
-            if column_name not in existing_columns:
-                connection.execute(statement)
+def validate_database():
+    """Verify the existing SQLite file without creating or migrating anything."""
+    if not DATABASE_PATH.is_file():
+        raise FileNotFoundError(f"Required SQLite database was not found: {DATABASE_PATH}")
 
-        existing_user_columns = {
-            row["name"]
-            for row in connection.execute('PRAGMA table_info("User")').fetchall()
+    database_uri = DATABASE_PATH.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(database_uri, uri=True)) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
         }
-        if "verifiedEmail" not in existing_user_columns:
-            connection.execute(
-                'ALTER TABLE "User" ADD COLUMN "verifiedEmail" INTEGER NOT NULL DEFAULT 0'
+        required_tables = {"User", "Category", "CategoryGroup", "Sound", "Tag", "Sound_Tag"}
+        missing_tables = required_tables - tables
+        if missing_tables:
+            raise RuntimeError(
+                "The SQLite database is missing required tables: "
+                + ", ".join(sorted(missing_tables))
             )
 
-        legacy_migration = connection.execute(
-            'SELECT 1 FROM "EmailVerificationMigration" WHERE "name" = ?',
-            ("legacy_users_verified",),
-        ).fetchone()
-        if legacy_migration is None:
-            connection.execute('UPDATE "User" SET "verifiedEmail" = 1')
-            connection.execute(
-                'INSERT INTO "EmailVerificationMigration" ("name") VALUES (?)',
-                ("legacy_users_verified",),
-            )
-        connection.commit()
+        required_columns = {
+            "User": {"verifiedEmail"},
+            "Sound": {"copyrightStatus", "copyrightDetails", "copyrightCheckedAt"},
+        }
+        for table_name, required in required_columns.items():
+            columns = {
+                row[1]
+                for row in connection.execute(f'PRAGMA table_info("{table_name}")')
+            }
+            missing_columns = required - columns
+            if missing_columns:
+                raise RuntimeError(
+                    f'The SQLite table "{table_name}" is missing required columns: '
+                    + ", ".join(sorted(missing_columns))
+                )
 
 
 def get_quick_tags(limit=5):
@@ -375,6 +380,70 @@ def check_sound_copyright(sound_id):
     status, details = check_acrcloud(sound["fileData"], sound["title"], sound["fileType"])
     set_copyright_status(sound_id, status, details)
     return {"sound_id": sound_id, "status": status, "details": details}
+
+
+def enqueue_pending_copyright_checks():
+    """Restore interrupted checks from existing sound status fields."""
+    with closing(open_database()) as connection:
+        sounds = connection.execute(
+            'SELECT "soundID" FROM "Sound" WHERE "copyrightStatus" = 2 '
+            'ORDER BY "soundID"'
+        ).fetchall()
+    for sound in sounds:
+        COPYRIGHT_CHECK_QUEUE.put(sound["soundID"])
+
+
+def process_copyright_check_queue():
+    """Run queued copyright checks without blocking upload requests."""
+    while not COPYRIGHT_CHECK_STOP.is_set():
+        try:
+            sound_id = COPYRIGHT_CHECK_QUEUE.get(timeout=1)
+        except Empty:
+            continue
+
+        try:
+            check_sound_copyright(sound_id)
+        except (
+            sqlite3.Error,
+            OSError,
+            subprocess.SubprocessError,
+            requests.RequestException,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ):
+            app.logger.exception(
+                "Copyright check processing failed for sound %s", sound_id
+            )
+            try:
+                set_copyright_status(
+                    sound_id,
+                    4,
+                    "The copyright check could not be completed.",
+                )
+            except sqlite3.Error:
+                app.logger.exception(
+                    "Could not update copyright status for sound %s", sound_id
+                )
+        finally:
+            COPYRIGHT_CHECK_QUEUE.task_done()
+
+
+def start_copyright_check_worker():
+    """Start the worker and resume checks using the existing SQLite fields."""
+    global COPYRIGHT_CHECK_THREAD
+    if COPYRIGHT_CHECK_THREAD and COPYRIGHT_CHECK_THREAD.is_alive():
+        return
+    COPYRIGHT_CHECK_STOP.clear()
+    if COPYRIGHT_CHECK_QUEUE.empty():
+        enqueue_pending_copyright_checks()
+    COPYRIGHT_CHECK_THREAD = Thread(
+        target=process_copyright_check_queue,
+        name="copyright-check-worker",
+        daemon=True,
+    )
+    COPYRIGHT_CHECK_THREAD.start()
 
 
 def check_acrcloud(file_data, title, file_type):
@@ -618,7 +687,7 @@ def extract_audio_metadata(file_data):
     return duration, sample_rate, channels, bit_depth
 
 
-initialize_database()
+validate_database()
 
 
 @app.context_processor
@@ -872,98 +941,217 @@ def logout():
 
 @app.route("/upload", methods=["GET", "POST"])
 def upload_sound():
-    """Validate and insert a new sound upload for the logged-in user."""
+    """Validate and insert a sound upload batch for the logged-in user."""
     if not session.get("user_id"):
         return redirect(url_for("login"))
 
-    categories = get_categories()
-    error = None
-    if request.method == "POST":
-        if not valid_csrf_token():
-            abort(400)
+    if request.method == "GET":
+        return render_upload_form()
+    if not valid_csrf_token():
+        abort(400)
 
-        sound_file = request.files.get("sound_file")
-        original_name = secure_filename(sound_file.filename or "") if sound_file else ""
-        extension = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
-        if not sound_file or not original_name:
-            error = "Choose an audio file to upload."
-        elif extension not in ALLOWED_EXTENSIONS:
-            error = "Use a WAV, MP3, OGG, FLAC, or M4A audio file."
-        else:
-            file_data = sound_file.read()
-            title = request.form.get("title", "").strip() or Path(original_name).stem
-            description = request.form.get("description", "").strip()
-            license_type = request.form.get("licenseType", "").strip()
-            raw_tags = request.form.get("tags", "")
-            tags = []
-            seen_tags = set()
-            for tag in raw_tags.split(","):
-                tag = tag.strip()
-                normalized_tag = tag.casefold()
-                if tag and normalized_tag not in seen_tags:
-                    tags.append(tag)
-                    seen_tags.add(normalized_tag)
+    files = request.files.getlist("sound_files")
+    title_inputs = request.form.getlist("file_titles")
+    if not files:
+        legacy_files = request.files.getlist("sound_file")
+        if legacy_files:
+            files = legacy_files
+            title_inputs = [request.form.get("title", "")]
 
+    errors = []
+    if not files or not any(sound_file.filename for sound_file in files):
+        errors.append("Choose at least one audio file.")
+    if len(files) > MAX_UPLOAD_FILES:
+        file_label = "file" if MAX_UPLOAD_FILES == 1 else "files"
+        errors.append(f"Choose no more than {MAX_UPLOAD_FILES} {file_label} per batch.")
+
+    try:
+        category_id = int(request.form.get("categoryID", ""))
+    except (TypeError, ValueError):
+        category_id = None
+    if category_id is None or not category_exists(category_id):
+        errors.append("Choose a valid category.")
+
+    license_type = request.form.get("licenseType", "").strip()
+    if license_type not in LICENSE_OPTIONS:
+        errors.append("Choose a valid license.")
+
+    description = request.form.get("description", "").strip()
+    if len(description) > 500:
+        errors.append("Keep the shared description to 500 characters or fewer.")
+
+    raw_tags = request.form.get("tags", "")
+    if len(raw_tags) > 500:
+        errors.append("Keep the shared tags field to 500 characters or fewer.")
+    tags = []
+    seen_tags = set()
+    for tag in raw_tags.split(","):
+        tag = tag.strip()
+        normalized_tag = tag.casefold()
+        if tag and normalized_tag not in seen_tags:
+            tags.append(tag)
+            seen_tags.add(normalized_tag)
+    if len(tags) > 20 or any(len(tag) > 40 for tag in tags):
+        errors.append("Use up to 20 tags, each no longer than 40 characters.")
+
+    prepared_sounds = []
+    total_bytes = 0
+    if len(files) <= MAX_UPLOAD_FILES:
+        for index, sound_file in enumerate(files):
+            original_name = secure_filename(sound_file.filename or "")
+            if not original_name:
+                errors.append(f"File {index + 1}: choose a file with a valid name.")
+                continue
+            extension = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
+            if extension not in ALLOWED_EXTENSIONS:
+                errors.append(
+                    f"{original_name}: use a WAV, MP3, OGG, FLAC, or M4A audio file."
+                )
+                continue
+
+            remaining_bytes = MAX_UPLOAD_BATCH_BYTES - total_bytes
+            file_data = sound_file.stream.read(remaining_bytes + 1)
+            if len(file_data) > remaining_bytes:
+                errors.append(
+                    f"The selected files exceed the {MAX_UPLOAD_BATCH_BYTES // (1024 * 1024)} MiB combined limit."
+                )
+                break
+            total_bytes += len(file_data)
+            if not file_data:
+                errors.append(f"{original_name}: the selected file is empty.")
+                continue
+
+            title = (
+                title_inputs[index].strip()
+                if index < len(title_inputs)
+                else ""
+            ) or Path(original_name).stem
+            if not title or len(title) > 120:
+                errors.append(
+                    f"{original_name}: enter a title between 1 and 120 characters."
+                )
+                continue
             try:
-                category_id = int(request.form.get("categoryID", ""))
-                if not file_data:
-                    raise ValueError("The selected file is empty.")
-                if not category_exists(category_id):
-                    raise ValueError("Choose a valid category.")
-                if len(title) > 120 or len(description) > 500:
-                    raise ValueError("Check the title and description lengths.")
-                if license_type not in LICENSE_OPTIONS:
-                    raise ValueError("Choose a license for this sound.")
-                if len(tags) > 20 or any(len(tag) > 40 for tag in tags):
-                    raise ValueError("Use up to 20 tags, each no longer than 40 characters.")
-
                 duration, sample_rate, channels, bit_depth = extract_audio_metadata(file_data)
-                with closing(open_database()) as connection:
-                    cursor = connection.execute(
-                        'INSERT INTO "Sound" '
-                        '("userID", "categoryID", "title", "fileType", "fileData", '
-                        '"description", "duration", "fileSize", "sampleRate", "bitDepth", '
-                        '"channels", "licenseType", "uploadedAt") '
-                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                        (
-                            session["user_id"], category_id, title, extension, file_data,
-                            description, duration, len(file_data), sample_rate, bit_depth,
-                            channels, license_type,
-                            datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                        ),
+            except (MutagenError, OSError, ValueError):
+                errors.append(
+                    f"{original_name}: the file could not be read as supported audio."
+                )
+                continue
+            prepared_sounds.append(
+                {
+                    "title": title,
+                    "extension": extension,
+                    "file_data": file_data,
+                    "duration": duration,
+                    "sample_rate": sample_rate,
+                    "channels": channels,
+                    "bit_depth": bit_depth,
+                }
+            )
+
+    if errors or len(prepared_sounds) != len(files):
+        if not errors:
+            errors.append("One or more files could not be validated.")
+        return render_upload_form(errors=errors, form_values=request.form)
+
+    uploaded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    uploaded_sound_ids = []
+    try:
+        with closing(open_database()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            for sound in prepared_sounds:
+                cursor = connection.execute(
+                    'INSERT INTO "Sound" '
+                    '("userID", "categoryID", "title", "fileType", "fileData", '
+                    '"description", "duration", "fileSize", "sampleRate", "bitDepth", '
+                    '"channels", "licenseType", "uploadedAt", "copyrightStatus", '
+                    '"copyrightDetails") '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?)',
+                    (
+                        session["user_id"],
+                        category_id,
+                        sound["title"],
+                        sound["extension"],
+                        sound["file_data"],
+                        description,
+                        sound["duration"],
+                        len(sound["file_data"]),
+                        sound["sample_rate"],
+                        sound["bit_depth"],
+                        sound["channels"],
+                        license_type,
+                        uploaded_at,
+                        "Copyright check queued.",
+                    ),
+                )
+                sound_id = cursor.lastrowid
+                for tag in tags:
+                    connection.execute(
+                        'INSERT OR IGNORE INTO "Tag" ("name") VALUES (?)', (tag,)
                     )
-                    sound_id = cursor.lastrowid
-                    for tag in tags:
-                        connection.execute(
-                            'INSERT OR IGNORE INTO "Tag" ("name") VALUES (?)', (tag,)
-                        )
-                        tag_id = connection.execute(
-                            'SELECT "tagID" FROM "Tag" WHERE "name" = ? COLLATE NOCASE',
-                            (tag,),
-                        ).fetchone()["tagID"]
-                        connection.execute(
-                            'INSERT INTO "Sound_Tag" ("soundID", "tagID") VALUES (?, ?)',
-                            (sound_id, tag_id),
-                        )
-                    connection.commit()
+                    tag_id = connection.execute(
+                        'SELECT "tagID" FROM "Tag" WHERE "name" = ? COLLATE NOCASE',
+                        (tag,),
+                    ).fetchone()["tagID"]
+                    connection.execute(
+                        'INSERT INTO "Sound_Tag" ("soundID", "tagID") VALUES (?, ?)',
+                        (sound_id, tag_id),
+                    )
+                uploaded_sound_ids.append(sound_id)
+            connection.commit()
+    except sqlite3.Error:
+        app.logger.exception("Could not save uploaded sound batch")
+        return render_upload_form(
+            errors=["The upload could not be saved. Please try again."],
+            form_values=request.form,
+            status=500,
+        )
 
-                check_sound_copyright(sound_id)
-                return redirect(url_for("sound_details", sound_id=sound_id))
-            except ValueError as exc:
-                error = str(exc)
-            except (MutagenError, OSError):
-                error = "The selected file could not be read as a supported audio file."
-            except sqlite3.IntegrityError:
-                error = "Choose a valid category and try again."
+    for sound_id in uploaded_sound_ids:
+        COPYRIGHT_CHECK_QUEUE.put(sound_id)
 
-    return render_template(
-        "upload.html",
-        error=error,
-        categories=categories,
-        license_options=LICENSE_OPTIONS,
-        username=session.get("username", ""),
-        csrf_token=csrf_token(),
+    count = len(uploaded_sound_ids)
+    flash(
+        f"{count} sound{'s' if count != 1 else ''} uploaded successfully. "
+        "Copyright checks are running in the background.",
+        "success",
     )
+    return redirect(url_for("my_tags"))
+
+
+def render_upload_form(errors=None, form_values=None, status=200):
+    """Render the upload form with shared data and batch constraints."""
+    return (
+        render_template(
+            "upload.html",
+            errors=errors or [],
+            categories=get_categories(),
+            license_options=LICENSE_OPTIONS,
+            username=session.get("username", ""),
+            csrf_token=csrf_token(),
+            max_upload_files=MAX_UPLOAD_FILES,
+            max_upload_bytes=MAX_UPLOAD_BATCH_BYTES,
+            max_upload_mib=MAX_UPLOAD_BATCH_BYTES // (1024 * 1024),
+            form_values=form_values or {},
+        ),
+        status,
+    )
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_request_too_large(error):
+    """Show an actionable message for upload requests over Flask's hard cap."""
+    if request.path == url_for("upload_sound"):
+        if not session.get("user_id"):
+            return redirect(url_for("login"))
+        return render_upload_form(
+            errors=[
+                "The request exceeds the 50 MiB upload limit. Reduce the batch size and try again."
+            ],
+            status=413,
+        )
+    return error
 
 
 @app.get("/sounds/<int:sound_id>")
@@ -1187,4 +1375,14 @@ def download_sound(sound_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"})
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    should_run_worker = not debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+    if should_run_worker:
+        start_copyright_check_worker()
+    try:
+        app.run(debug=debug)
+    finally:
+        if should_run_worker:
+            COPYRIGHT_CHECK_STOP.set()
+            if COPYRIGHT_CHECK_THREAD:
+                COPYRIGHT_CHECK_THREAD.join(timeout=5)

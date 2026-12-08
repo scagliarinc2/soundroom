@@ -22,6 +22,7 @@ body { color: var(--ink); background: var(--paper); }
 .sound-title { color: var(--ink); font-weight: 650; text-decoration: none; }
 .sound-title:hover { color: var(--coral); }
 .sound-detail { color: var(--muted); font-size: .88rem; }
+.copyright-check-status { margin-top: 3px; color: var(--muted); font-size: .78rem; }
 .sound-counts { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: .8rem; }
 .meta-divider { color: var(--muted); }
 .sound-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

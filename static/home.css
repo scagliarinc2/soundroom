@@ -13,8 +13,6 @@ a { color: inherit; text-decoration: none; }
 .brand-wave i:nth-child(3), .brand-wave i:nth-child(7) { height: 26px; }
 .brand-wave i:nth-child(4), .brand-wave i:nth-child(6) { height: 15px; }
 .brand-wave i:nth-child(5) { height: 22px; }
-.nav-link { color: var(--nav-text); font-size: .94rem; font-weight: 600; }
-.nav-link:hover { color: var(--coral); }
 .btn-pill { border-radius: 999px; font-weight: 700; padding: .68rem 1.35rem; }
 .btn-dark { color: var(--ink); background: var(--surface-raised); border-color: var(--line); }
 .btn-coral { color: white; background: var(--coral); border: 1px solid var(--coral); }

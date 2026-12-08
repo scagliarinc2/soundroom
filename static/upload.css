@@ -1,2 +1,14 @@
 .upload-wrap { max-width: 680px; margin: 0 auto; padding: 48px 24px 64px; }
 .form-control { margin-bottom: 16px; }
+.upload-file-list { display: grid; gap: 10px; margin: 0 0 24px; padding: 0; list-style: none; }
+.upload-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 12px; border: 1px solid var(--line-subtle); border-radius: 12px; background: var(--surface-raised); }
+.upload-file-name { overflow: hidden; color: var(--ink); font-size: .9rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.upload-file-size { color: var(--muted); font-size: .78rem; }
+.upload-file-title { grid-column: 1 / -1; margin: 0; }
+.upload-file-remove { color: var(--ink); border-color: var(--line-subtle); }
+.upload-file-remove:hover { color: var(--paper); background: var(--coral-hover); border-color: var(--coral-hover); }
+.upload-selection-error { color: #ff9a9a !important; }
+@media (max-width: 575px) {
+    .upload-wrap { padding: 32px 16px 48px; }
+    .upload-file-row { gap: 8px; padding: 10px; }
+}

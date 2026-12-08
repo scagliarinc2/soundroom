@@ -8,6 +8,11 @@
             <h1 class="h2 fw-bold mb-2">My Uploads</h1>
             <p class="text-secondary mb-0">Sounds you have uploaded.</p>
         </header>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="alert alert-{{ 'success' if category == 'success' else 'info' }}" role="status">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
 
         <section class="pt-5" aria-labelledby="uploads-heading">
             <div class="d-flex align-items-baseline justify-content-between gap-3 mb-3">
@@ -20,6 +25,7 @@
                     <div class="min-width-0">
                         <a class="sound-title" href="{{ url_for('sound_details', sound_id=sound.id, **{'from': 'my-sounds'}) }}">{{ sound.title }}</a>
                         <div class="sound-detail mt-1">{{ sound.category }} · {{ sound.duration }} · {{ sound.uploaded }}</div>
+                        <div class="copyright-check-status" title="{{ sound.copyrightDetails or '' }}">Copyright check: {{ sound.copyrightStatusLabel }}</div>
                         <div class="sound-counts"><span>{{ sound.downloads }} downloads</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ sound.previews }} previews</span></div>
                         {% if sound.tags != 'sound sample' %}
                         <div class="sound-tags" aria-label="Tags">
