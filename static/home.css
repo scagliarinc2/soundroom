@@ -53,6 +53,9 @@ a { color: inherit; text-decoration: none; }
 .upload-panel h2 { margin-bottom: 7px; }
 .upload-panel p { margin-bottom: 15px; }
 .upload-panel .btn { width: 100%; }
+.random-sound-panel { padding: 21px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
+.random-sound-panel h2 { margin-bottom: 10px; }
+.random-sound-uploaded { margin-top: 3px; }
 .site-footer { padding: 22px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
 @media (max-width: 767.98px) { .header-inner { min-height: 68px; } .hero { padding: 43px 0 38px; } .sound-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; } }
 @media (max-width: 479.98px) { .sound-grid { grid-template-columns: 1fr; } .brand { font-size: 1.3rem; } .header-actions .btn { padding: .53rem .8rem; font-size: .84rem; } .hero h1 { font-size: 2.15rem; } }

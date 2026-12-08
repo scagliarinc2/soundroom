@@ -85,6 +85,41 @@
                         <p class="mb-0">Add your recording to the library and let others build with it.</p>
                         <a class="btn btn-coral btn-pill mt-3" href="/upload">Upload a sound <span aria-hidden="true">+</span></a>
                     </section>
+                    <section class="random-sound-panel" aria-labelledby="random-sound-heading">
+                        <h2 class="h5" id="random-sound-heading">Random sound</h2>
+                        {% if random_sound %}
+                        <article class="sound-card random-sound-card">
+                            <canvas class="waveform {{ random_sound.wave|default('wave-lime') }}" data-audio-waveform role="img" aria-label="Waveform for {{ random_sound.title }}"></canvas>
+                            <div class="shared-player-controls">
+                                {% if random_sound.audio_url %}
+                                <audio class="sound-audio" preload="none" src="{{ random_sound.audio_url }}"></audio>
+                                <button class="shared-play-button" type="button" aria-label="Play {{ random_sound.title }}">
+                                    <svg class="play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
+                                    <svg class="pause-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"></path></svg>
+                                </button>
+                                <span class="shared-player-time">0:00 / {{ random_sound.duration }}</span>
+                                {% else %}
+                                <span class="text-secondary">Preview unavailable</span>
+                                {% endif %}
+                            </div>
+                            <a class="sound-title" href="/sounds/{{ random_sound.id }}" title="{{ random_sound.title }}">{{ random_sound.title }}</a>
+                            <a class="sound-author" href="{{ url_for('search_sounds', q=random_sound.username) }}">{{ random_sound.username }}</a>
+                            <div class="sound-meta"><span>{{ random_sound.category|default('n/a') }}</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ random_sound.duration|default('n/a') }}</span></div>
+                            <div class="sound-meta random-sound-uploaded">{{ random_sound.uploaded|default('n/a') }}</div>
+                            <div class="sound-counts"><span>{{ random_sound.downloads|default(0) }} downloads</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ random_sound.previews|default(0) }} previews</span></div>
+                            {% if random_sound.tags|default('') and random_sound.tags != 'sound sample' %}
+                            <div class="sound-tags" aria-label="Tags">
+                                {% for tag in random_sound.tags.split(',') %}
+                                {% set tag_name = tag.strip() %}
+                                {% if tag_name %}<a class="sound-tag-chip" href="{{ url_for('search_sounds', q=tag_name) }}">{{ tag_name }}</a>{% endif %}
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </article>
+                        {% else %}
+                        <p class="mb-0 text-secondary">No sounds to explore yet.</p>
+                        {% endif %}
+                    </section>
                 </aside>
             </div>
         </section>

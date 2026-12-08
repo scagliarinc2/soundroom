@@ -626,6 +626,7 @@ def get_sounds(
         "downloads": 's."downloadCount" DESC, s."uploadedAt" DESC, s."soundID" DESC',
         "previews": 's."previewCount" DESC, s."uploadedAt" DESC, s."soundID" DESC',
         "longest": 's."duration" DESC, s."uploadedAt" DESC, s."soundID" DESC',
+        "random": "RANDOM()",
     }
     order_by = sort_orders.get(sort, sort_orders["newest"])
     pagination_clause = ""
@@ -709,9 +710,11 @@ def find_user(identity):
 @app.get("/")
 def home():
     """Render the home page with latest sounds and quick tags."""
+    random_sounds = get_sounds(sort="random", limit=1)
     return render_template(
         "index.html",
         sounds=get_sounds(limit=HOME_SOUNDS_LIMIT),
+        random_sound=random_sounds[0] if random_sounds else None,
         quick_tags=get_quick_tags(5),
     )
 

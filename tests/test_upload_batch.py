@@ -68,6 +68,39 @@ class UploadBatchTests(unittest.TestCase):
             "csrf_token": "test-csrf-token",
         }
 
+    def test_homepage_shows_a_random_sound_below_the_upload_panel(self):
+        random_sound = {
+            "id": 14,
+            "title": "Forest ambience",
+            "username": "field_recorder",
+            "duration": "0:42",
+            "uploaded": "2026-12-01",
+            "category": "Ambience",
+            "audio_url": "/files/14",
+            "downloads": 12,
+            "previews": 34,
+            "tags": "forest, field recording",
+        }
+        with patch.object(
+            app_module,
+            "get_sounds",
+            side_effect=[[random_sound], []],
+        ) as get_sounds:
+            response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Forest ambience", response.data)
+        self.assertIn(b'class="sound-card random-sound-card"', response.data)
+        self.assertIn(b"12 downloads", response.data)
+        self.assertIn(b"forest", response.data)
+        self.assertIn(b'class="sound-meta random-sound-uploaded">2026-12-01</div>', response.data)
+        self.assertLess(
+            response.data.index(b"Have a sound to share?"),
+            response.data.index(b"Random sound"),
+        )
+        get_sounds.assert_any_call(sort="random", limit=1)
+        get_sounds.assert_any_call(limit=app_module.HOME_SOUNDS_LIMIT)
+
     def test_batch_upload_saves_sounds_tags_and_queued_checks(self):
         files = [
             (io.BytesIO(b"first audio"), "first.wav"),
