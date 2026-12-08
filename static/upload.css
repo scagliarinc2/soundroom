@@ -5,9 +5,10 @@
 .upload-file-name { overflow: hidden; color: var(--ink); font-size: .9rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .upload-file-size { color: var(--muted); font-size: .78rem; }
 .upload-file-title { grid-column: 1 / -1; margin: 0; }
-.upload-file-remove { color: var(--muted); border-color: var(--muted); }
+.upload-file-remove { color: #f5ffc6; border-color: #f5ffc6; }
 .upload-file-remove:hover,
-.upload-file-remove:focus { color: var(--paper); background: var(--muted); border-color: var(--muted); }
+.upload-file-remove:focus { color: var(--paper); background: #f5ffc6; border-color: #f5ffc6; }
+.upload-wrap .form-text { color: #f5ffc6; }
 .upload-selection-error { color: #ff9a9a !important; }
 @media (max-width: 575px) {
     .upload-wrap { padding: 32px 16px 48px; }
