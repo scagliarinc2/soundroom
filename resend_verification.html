@@ -1,0 +1,17 @@
+{% extends "auth_base.html" %}
+{% block title %}Resend verification{% endblock %}
+{% block auth_content %}
+<h1 id="page-title">Resend verification</h1>
+{% if email_sent %}
+<div class="alert alert-success" role="status">A new verification email has been sent.</div>
+{% endif %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="{{ url_for('resend_verification') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="mb-4">
+        <label class="form-label" for="identity">Username or email</label>
+        <input class="form-control" id="identity" name="identity" type="text" value="{{ identity }}" autocomplete="username" required autofocus>
+    </div>
+    <button class="btn btn-coral w-100" type="submit">Send verification email</button>
+</form>
+{% endblock %}

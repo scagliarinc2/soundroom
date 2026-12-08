@@ -16,9 +16,9 @@ h1, h2, h3, .brand { font-family: "Space Grotesk", sans-serif; }
 .header-nav-link { color: #fafffd; }
 .header-nav-link:hover { color: #fafffd; }
  .header-username { color: #fafffd; }
-.header-logout-button { min-height: 36px; height: 36px; padding: .38rem .95rem; border: 1px solid #f5ffc6; border-radius: 999px; color: #f5ffc6; background: transparent; font-size: .88rem; font-weight: 700; }
+.header-logout-button { min-height: 36px; height: 36px; padding: .38rem .95rem; border: 1px solid var(--coral); border-radius: 999px; color: var(--ink); background: var(--coral); font-size: .88rem; font-weight: 700; }
 .header-logout-button:hover,
-.header-logout-button:focus { color: var(--paper); background: #f5ffc6; border-color: #f5ffc6; }
+.header-logout-button:focus { color: var(--ink); background: var(--coral-hover); border-color: var(--coral-hover); }
 .btn-pill { border-radius: 999px; font-weight: 700; padding: .68rem 1.35rem; }
 .btn-dark { color: var(--ink); background: var(--surface-raised); border-color: var(--line); }
 .btn-coral { color: var(--ink); background: var(--coral); border: 1px solid var(--coral); }

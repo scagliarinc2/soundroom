@@ -43,7 +43,8 @@ a { color: inherit; text-decoration: none; }
 .waveform.wave-lime { --waveform-color: var(--lime); }
 .shared-player-controls { display: flex; align-items: center; gap: 8px; }
 .sound-title { display: block; overflow: hidden; margin: 8px 0 3px; font-size: .98rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sound-author { color: var(--coral); font-size: .87rem; }
+.sound-author { color: var(--coral); font-size: .87rem; text-decoration: none; }
+.sound-author:hover { color: var(--coral-hover); }
 .sound-counts { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: .8rem; }
 .sound-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .meta-divider { color: var(--muted); }

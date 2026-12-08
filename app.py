@@ -11,12 +11,15 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+import smtplib
 from threading import Lock
 from contextlib import closing
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 import requests
@@ -30,6 +33,8 @@ SCHEMA_PATH = BASE_DIR / "sql" / "schema.sql"
 ADMIN_USERS_PATH = BASE_DIR / "admin_users.json"
 SECRET_KEY_PATH = BASE_DIR / ".flask_secret_key"
 ALLOWED_EXTENSIONS = {"flac", "m4a", "mp3", "ogg", "wav"}
+HOME_SOUNDS_LIMIT = 6
+SOUND_PAGE_SIZE = 24
 COPYRIGHT_STATUS_LABELS = {
     0: "Unchecked",
     1: "Check passed",
@@ -164,6 +169,64 @@ def clear_login_failures():
         LOGIN_ATTEMPTS.pop(login_attempt_key(), None)
 
 
+def verification_serializer():
+    """Create the signed serializer used for email verification links."""
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="email-verification")
+
+
+def create_verification_token(user_id):
+    """Create a timed, signed token for one user's email address."""
+    return verification_serializer().dumps({"user_id": int(user_id)})
+
+
+def send_verification_email(email, token):
+    """Send an email verification link through the configured SMTP server."""
+    mail_server = os.environ.get("MAIL_SERVER", "smtp.resend.com").strip()
+    mail_from = os.environ.get("MAIL_FROM", "").strip()
+    if not mail_from or not os.environ.get("MAIL_PASSWORD", "").strip():
+        return False, "Set MAIL_FROM and MAIL_PASSWORD to enable email delivery."
+
+    verification_url = url_for("verify_email", token=token, _external=True)
+    message = EmailMessage()
+    message["Subject"] = "Verify your ourFrequency email address"
+    message["From"] = mail_from
+    message["To"] = email
+    message.set_content(
+        "Welcome to ourFrequency.\n\n"
+        "Verify your email address by opening this link:\n"
+        f"{verification_url}\n\n"
+        "This link expires in 24 hours."
+    )
+    message.add_alternative(
+        "<p>Welcome to ourFrequency.</p>"
+        "<p><a href=\"" + verification_url + "\">Verify my email address</a></p>"
+        "<p>This link expires in 24 hours.</p>",
+        subtype="html",
+    )
+
+    port = int(os.environ.get("MAIL_PORT", "587"))
+    username = os.environ.get("MAIL_USERNAME", "resend")
+    password = os.environ.get("MAIL_PASSWORD", "")
+    use_ssl = os.environ.get("MAIL_USE_SSL", "").lower() in {"1", "true", "yes"}
+    use_tls = os.environ.get("MAIL_USE_TLS", "true").lower() in {"1", "true", "yes"}
+
+    try:
+        if use_ssl:
+            smtp = smtplib.SMTP_SSL(mail_server, port, timeout=15)
+        else:
+            smtp = smtplib.SMTP(mail_server, port, timeout=15)
+        with smtp:
+            if use_tls and not use_ssl:
+                smtp.starttls()
+            if username:
+                smtp.login(username, password)
+            smtp.send_message(message)
+        return True, None
+    except (smtplib.SMTPException, OSError, TimeoutError) as exc:
+        app.logger.error("Could not send verification email: %s", exc)
+        return False, "The verification email could not be sent."
+
+
 def can_manage_copyright():
     """Return whether the current session may manage copyright checks."""
     return is_administrator()
@@ -204,6 +267,26 @@ def initialize_database():
         for column_name, statement in migrations.items():
             if column_name not in existing_columns:
                 connection.execute(statement)
+
+        existing_user_columns = {
+            row["name"]
+            for row in connection.execute('PRAGMA table_info("User")').fetchall()
+        }
+        if "verifiedEmail" not in existing_user_columns:
+            connection.execute(
+                'ALTER TABLE "User" ADD COLUMN "verifiedEmail" INTEGER NOT NULL DEFAULT 0'
+            )
+
+        legacy_migration = connection.execute(
+            'SELECT 1 FROM "EmailVerificationMigration" WHERE "name" = ?',
+            ("legacy_users_verified",),
+        ).fetchone()
+        if legacy_migration is None:
+            connection.execute('UPDATE "User" SET "verifiedEmail" = 1')
+            connection.execute(
+                'INSERT INTO "EmailVerificationMigration" ("name") VALUES (?)',
+                ("legacy_users_verified",),
+            )
         connection.commit()
 
 
@@ -219,6 +302,19 @@ def get_quick_tags(limit=5):
             (limit,),
         ).fetchall()
     return [row["name"] for row in rows]
+
+
+def requested_page():
+    """Return a positive page number from the current request."""
+    try:
+        return max(1, int(request.args.get("page", "1")))
+    except ValueError:
+        return 1
+
+
+def total_pages_for(total_sounds):
+    """Return at least one page for a paginated sound listing."""
+    return max(1, (total_sounds + SOUND_PAGE_SIZE - 1) // SOUND_PAGE_SIZE)
 
 
 def category_exists(category_id):
@@ -388,8 +484,8 @@ def format_file_size(size):
         value /= 1024
 
 
-def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_type=None, sort="newest"):
-    """Query and format sounds using optional search, owner, and sort filters."""
+def build_sound_filters(search=None, sound_id=None, user_id=None, category_id=None, file_type=None):
+    """Build the shared WHERE conditions for sound listing and count queries."""
     conditions = []
     parameters = []
     if sound_id is not None:
@@ -414,14 +510,59 @@ def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_
         )
         parameters.extend([like_query] * 5)
 
+    return conditions, parameters
+
+
+def count_sounds(search=None, user_id=None, category_id=None, file_type=None):
+    """Count matching sounds without loading their records."""
+    conditions, parameters = build_sound_filters(
+        search=search,
+        user_id=user_id,
+        category_id=category_id,
+        file_type=file_type,
+    )
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    with closing(open_database()) as connection:
+        return connection.execute(
+            'SELECT COUNT(*) '
+            'FROM "Sound" AS s '
+            'JOIN "User" AS u ON u."UserID" = s."userID" '
+            'JOIN "Category" AS c ON c."categoryID" = s."categoryID" '
+            f'{where_clause}',
+            parameters,
+        ).fetchone()[0]
+
+
+def get_sounds(
+    search=None,
+    sound_id=None,
+    user_id=None,
+    category_id=None,
+    file_type=None,
+    sort="newest",
+    limit=None,
+    offset=0,
+):
+    """Query and format sounds using optional filters, sort, and pagination."""
+    conditions, parameters = build_sound_filters(
+        search=search,
+        sound_id=sound_id,
+        user_id=user_id,
+        category_id=category_id,
+        file_type=file_type,
+    )
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     sort_orders = {
         "newest": 's."uploadedAt" DESC, s."soundID" DESC',
-        "downloads": 's."downloadCount" DESC, s."uploadedAt" DESC',
-        "previews": 's."previewCount" DESC, s."uploadedAt" DESC',
-        "longest": 's."duration" DESC, s."uploadedAt" DESC',
+        "downloads": 's."downloadCount" DESC, s."uploadedAt" DESC, s."soundID" DESC',
+        "previews": 's."previewCount" DESC, s."uploadedAt" DESC, s."soundID" DESC',
+        "longest": 's."duration" DESC, s."uploadedAt" DESC, s."soundID" DESC',
     }
     order_by = sort_orders.get(sort, sort_orders["newest"])
+    pagination_clause = ""
+    if limit is not None:
+        pagination_clause = "LIMIT ? OFFSET ?"
+        parameters.extend((limit, max(0, offset)))
     with closing(open_database()) as connection:
         rows = connection.execute(
             'SELECT s."soundID" AS "id", s."userID" AS "ownerID", s."title", '
@@ -438,7 +579,8 @@ def get_sounds(search=None, sound_id=None, user_id=None, category_id=None, file_
             'LEFT JOIN "Tag" AS t ON t."tagID" = st."tagID" '
             f'{where_clause} '
             'GROUP BY s."soundID" '
-            f'ORDER BY {order_by}',
+            f'ORDER BY {order_by} '
+            f'{pagination_clause}',
             parameters,
         ).fetchall()
 
@@ -489,7 +631,7 @@ def find_user(identity):
     """Find a user by case-insensitive username or email address."""
     with closing(open_database()) as connection:
         return connection.execute(
-            'SELECT "UserID", "username", "email", "password" FROM "User" '
+            'SELECT "UserID", "username", "email", "password", "verifiedEmail" FROM "User" '
             'WHERE "username" = ? COLLATE NOCASE OR "email" = ? COLLATE NOCASE',
             (identity, identity),
         ).fetchone()
@@ -500,7 +642,7 @@ def home():
     """Render the home page with latest sounds and quick tags."""
     return render_template(
         "index.html",
-        sounds=get_sounds(),
+        sounds=get_sounds(limit=HOME_SOUNDS_LIMIT),
         quick_tags=get_quick_tags(5),
     )
 
@@ -523,6 +665,13 @@ def browse_sounds():
     }
     if sort not in sort_options:
         sort = "newest"
+    total_sounds = count_sounds(
+        search=query,
+        category_id=category_id,
+        file_type=file_type,
+    )
+    total_pages = total_pages_for(total_sounds)
+    page = min(requested_page(), total_pages)
     return render_template(
         "sounds.html",
         sounds=get_sounds(
@@ -530,7 +679,12 @@ def browse_sounds():
             category_id=category_id,
             file_type=file_type,
             sort=sort,
+            limit=SOUND_PAGE_SIZE,
+            offset=(page - 1) * SOUND_PAGE_SIZE,
         ),
+        total_sounds=total_sounds,
+        page=page,
+        total_pages=total_pages,
         categories=get_categories(),
         file_types=sorted(ALLOWED_EXTENSIONS),
         sort_options=sort_options,
@@ -555,16 +709,26 @@ def my_tags():
     if not user_id:
         return redirect(url_for("login"))
 
+    total_sounds = count_sounds(user_id=user_id)
+    total_pages = total_pages_for(total_sounds)
+    page = min(requested_page(), total_pages)
     return render_template(
         "my_uploads.html",
-        sounds=get_sounds(user_id=user_id),
+        sounds=get_sounds(
+            user_id=user_id,
+            limit=SOUND_PAGE_SIZE,
+            offset=(page - 1) * SOUND_PAGE_SIZE,
+        ),
+        total_sounds=total_sounds,
+        page=page,
+        total_pages=total_pages,
         username=session.get("username", ""),
     )
 
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
-    """Register a new user and begin their authenticated session."""
+    """Register a new user and send an email verification link."""
     if session.get("user_id"):
         return redirect(url_for("home"))
 
@@ -590,8 +754,8 @@ def register():
                 try:
                     with closing(open_database()) as connection:
                         cursor = connection.execute(
-                            'INSERT INTO "User" ("username", "email", "password", "dateCreated") '
-                            'VALUES (?, ?, ?, ?)',
+                            'INSERT INTO "User" ("username", "email", "password", "dateCreated", "verifiedEmail") '
+                            'VALUES (?, ?, ?, ?, 0)',
                             (
                                 username,
                                 email,
@@ -601,11 +765,14 @@ def register():
                         )
                         connection.commit()
                         user_id = cursor.lastrowid
-                    session.clear()
-                    session["user_id"] = user_id
-                    session["username"] = username
-                    csrf_token()
-                    return redirect(url_for("home"))
+                    token = create_verification_token(user_id)
+                    email_sent, email_error = send_verification_email(email, token)
+                    return render_template(
+                        "email_pending.html",
+                        email=email,
+                        email_sent=email_sent,
+                        email_error=email_error,
+                    )
                 except sqlite3.IntegrityError:
                     error = "That username or email is already registered."
 
@@ -631,6 +798,9 @@ def login():
             if user is None or not check_password_hash(user["password"], password):
                 record_login_failure()
                 error = "We could not find an account with those credentials."
+            elif not bool(user["verifiedEmail"]):
+                record_login_failure()
+                error = "Verify your email address before logging in."
             else:
                 clear_login_failures()
                 session.clear()
@@ -640,6 +810,55 @@ def login():
                 return redirect(url_for("home"))
 
     return render_template("login.html", error=error)
+
+
+@app.get("/verify-email/<token>")
+def verify_email(token):
+    """Verify an account email using a signed, timed verification token."""
+    try:
+        data = verification_serializer().loads(token, max_age=60 * 60 * 24)
+        user_id = int(data["user_id"])
+    except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
+        abort(400)
+
+    with closing(open_database()) as connection:
+        cursor = connection.execute(
+            'UPDATE "User" SET "verifiedEmail" = 1 WHERE "UserID" = ?',
+            (user_id,),
+        )
+        connection.commit()
+    if cursor.rowcount == 0:
+        abort(404)
+    return render_template("email_verified.html")
+
+
+@app.route("/resend-verification", methods=["GET", "POST"])
+def resend_verification():
+    """Resend verification email for an unverified username or email."""
+    error = None
+    email_sent = None
+    identity = ""
+    if request.method == "POST":
+        identity = request.form.get("identity", "").strip()
+        if not valid_csrf_token():
+            error = "Your form expired. Please try again."
+        elif not identity:
+            error = "Enter your username or email."
+        else:
+            user = find_user(identity)
+            if user is None:
+                error = "We could not find an account with that username or email."
+            elif bool(user["verifiedEmail"]):
+                error = "This account is already verified."
+            else:
+                token = create_verification_token(user["UserID"])
+                email_sent, error = send_verification_email(user["email"], token)
+    return render_template(
+        "resend_verification.html",
+        identity=identity,
+        error=error,
+        email_sent=email_sent,
+    )
 
 
 @app.post("/logout")

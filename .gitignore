@@ -4,3 +4,9 @@ __pycache__/
 sql/*.sqlite
 .flask_secret_key
 .env
+.env.ps
+start.cmd
+sql/fresh_database.sql
+sql/schema.sql
+__pycache__/app.cpython-312.pyc
+sql/schema.sql

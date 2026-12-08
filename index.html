@@ -61,7 +61,7 @@
                             {% else %}
                             <span class="sound-title" title="{{ sound.title }}">{{ sound.title }}</span>
                             {% endif %}
-                            <span class="sound-author">{{ sound.username }}</span>
+                            <a class="sound-author" href="{{ url_for('search_sounds', q=sound.username) }}">{{ sound.username }}</a>
                             <div class="sound-meta"><span>{{ sound.category|default('n/a') }}</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ sound.duration|default('n/a') }}</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ sound.uploaded|default('n/a') }}</span></div>
                             <div class="sound-counts"><span>{{ sound.downloads|default(0) }} downloads</span><span class="meta-divider" aria-hidden="true">·</span><span>{{ sound.previews|default(0) }} previews</span></div>
                             {% if sound.tags|default('') and sound.tags != 'sound sample' %}

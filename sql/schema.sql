@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS "User" (
     PRIMARY KEY ("UserID" AUTOINCREMENT)
 );
 
+CREATE TABLE IF NOT EXISTS "EmailVerificationMigration" (
+    "name" TEXT PRIMARY KEY
+);
+
 CREATE TABLE IF NOT EXISTS "CategoryGroup" (
     "categoryGroupID" INTEGER PRIMARY KEY AUTOINCREMENT,
     "name"            TEXT NOT NULL UNIQUE
@@ -79,6 +83,12 @@ CREATE TABLE IF NOT EXISTS "Sound_Tag" (
 CREATE INDEX IF NOT EXISTS "Sound_userID_idx" ON "Sound" ("userID");
 CREATE INDEX IF NOT EXISTS "Sound_categoryID_idx" ON "Sound" ("categoryID");
 CREATE INDEX IF NOT EXISTS "Sound_Tag_tagID_idx" ON "Sound_Tag" ("tagID");
+CREATE INDEX IF NOT EXISTS "Sound_user_uploaded_sort_idx" ON "Sound" ("userID", "uploadedAt" DESC, "soundID" DESC);
+CREATE INDEX IF NOT EXISTS "Sound_category_uploaded_sort_idx" ON "Sound" ("categoryID", "uploadedAt" DESC, "soundID" DESC);
+CREATE INDEX IF NOT EXISTS "Sound_uploaded_sort_idx" ON "Sound" ("uploadedAt" DESC, "soundID" DESC);
+CREATE INDEX IF NOT EXISTS "Sound_download_sort_idx" ON "Sound" ("downloadCount" DESC, "uploadedAt" DESC, "soundID" DESC);
+CREATE INDEX IF NOT EXISTS "Sound_preview_sort_idx" ON "Sound" ("previewCount" DESC, "uploadedAt" DESC, "soundID" DESC);
+CREATE INDEX IF NOT EXISTS "Sound_duration_sort_idx" ON "Sound" ("duration" DESC, "uploadedAt" DESC, "soundID" DESC);
 
 INSERT OR IGNORE INTO "CategoryGroup" ("name") VALUES
     ('Percussive'),

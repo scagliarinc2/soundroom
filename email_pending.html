@@ -1,0 +1,12 @@
+{% extends "auth_base.html" %}
+{% block title %}Verify your email{% endblock %}
+{% block auth_content %}
+<h1 id="page-title" class="text-center">Check your email</h1>
+{% if email_sent %}
+<p class="auth-intro text-center">We sent a verification link to <strong>{{ email }}</strong>.</p>
+{% else %}
+<div class="alert alert-danger" role="alert">{{ email_error or "The verification email could not be sent." }}</div>
+<p class="auth-intro">Your account was created. You can request another verification email below.</p>
+{% endif %}
+<p class="mt-4 mb-0 text-center"><a class="btn btn-coral d-inline-flex align-items-center justify-content-center px-4" href="{{ url_for('resend_verification') }}">Resend verification email</a></p>
+{% endblock %}

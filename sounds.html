@@ -44,7 +44,7 @@
         <section class="container results">
             <div class="results-heading">
                 <h2>Sounds</h2>
-                <span class="small text-secondary">{{ sounds|length }} results</span>
+                <span class="small text-secondary">{{ total_sounds }} results</span>
             </div>
             <div class="sound-grid">
                 {% for sound in sounds %}
@@ -75,6 +75,21 @@
                 <p class="empty-state">No sounds match those filters.</p>
                 {% endfor %}
             </div>
+            {% if total_pages > 1 %}
+            <nav class="d-flex align-items-center justify-content-between gap-3 mt-4" aria-label="Sound result pages">
+                {% if page > 1 %}
+                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('browse_sounds', q=query, category=selected_category, format=selected_format, sort=selected_sort, page=page - 1) }}">Previous</a>
+                {% else %}
+                <span class="btn btn-outline-dark btn-sm disabled" aria-disabled="true">Previous</span>
+                {% endif %}
+                <span class="small text-secondary">Page {{ page }} of {{ total_pages }}</span>
+                {% if page < total_pages %}
+                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('browse_sounds', q=query, category=selected_category, format=selected_format, sort=selected_sort, page=page + 1) }}">Next</a>
+                {% else %}
+                <span class="btn btn-outline-dark btn-sm disabled" aria-disabled="true">Next</span>
+                {% endif %}
+            </nav>
+            {% endif %}
         </section>
 {% endblock %}
 {% block scripts %}

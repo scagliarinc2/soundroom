@@ -1,0 +1,7 @@
+{% extends "auth_base.html" %}
+{% block title %}Email verified{% endblock %}
+{% block auth_content %}
+<h1 id="page-title">Email verified</h1>
+<p class="auth-intro">Your email address is confirmed. You can now log in.</p>
+<p class="mt-4 mb-0"><a class="btn btn-coral w-100" href="{{ url_for('login') }}">Log in</a></p>
+{% endblock %}
