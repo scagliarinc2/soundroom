@@ -10,7 +10,7 @@ a { color: inherit; }
 .btn-coral:hover { color: var(--paper); background: var(--coral-hover); border-color: var(--coral-hover); }
 .results { padding-top: 24px; padding-bottom: 64px; }
 .results-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
-.results-heading h2 { margin: 0; font-size: 1.3rem; font-weight: 700; }
+.results-heading h2 { margin: 0; color: #fff; font-size: 1.3rem; font-weight: 700; }
 .sound-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 18px; }
 .sound-card { min-width: 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .waveform { --waveform-color: var(--lime-wave); display: block; width: 100%; height: 72px; margin-bottom: 4px; }

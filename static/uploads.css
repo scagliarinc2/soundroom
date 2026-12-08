@@ -1,6 +1,7 @@
 :root { color-scheme: dark; }
 body { color: var(--ink); background: var(--paper); }
 .page-wrap { max-width: 1000px; }
+.page-wrap > header h1 { color: #fff; }
 .upload-row { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(180px, .9fr) auto; gap: 20px; align-items: center; padding: 1.1rem 0; border-top: 1px solid var(--line-subtle); }
 .upload-actions { display: flex; align-items: center; gap: .5rem; }
 .upload-actions .btn { min-width: 58px; min-height: 31px; height: 31px; display: inline-flex; align-items: center; justify-content: center; padding: .25rem .65rem; }
