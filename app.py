@@ -47,6 +47,7 @@ COPYRIGHT_STATUS_LABELS = {
 }
 COPYRIGHT_CHECK_QUEUE = Queue()
 COPYRIGHT_CHECK_STOP = Event()
+COPYRIGHT_CHECK_START_LOCK = Lock()
 COPYRIGHT_CHECK_THREAD = None
 
 LICENSE_OPTIONS = {
@@ -433,17 +434,29 @@ def process_copyright_check_queue():
 def start_copyright_check_worker():
     """Start the worker and resume checks using the existing SQLite fields."""
     global COPYRIGHT_CHECK_THREAD
-    if COPYRIGHT_CHECK_THREAD and COPYRIGHT_CHECK_THREAD.is_alive():
-        return
-    COPYRIGHT_CHECK_STOP.clear()
-    if COPYRIGHT_CHECK_QUEUE.empty():
-        enqueue_pending_copyright_checks()
-    COPYRIGHT_CHECK_THREAD = Thread(
-        target=process_copyright_check_queue,
-        name="copyright-check-worker",
-        daemon=True,
-    )
-    COPYRIGHT_CHECK_THREAD.start()
+    with COPYRIGHT_CHECK_START_LOCK:
+        if COPYRIGHT_CHECK_THREAD and COPYRIGHT_CHECK_THREAD.is_alive():
+            return
+        COPYRIGHT_CHECK_STOP.clear()
+        if COPYRIGHT_CHECK_QUEUE.empty():
+            try:
+                enqueue_pending_copyright_checks()
+            except sqlite3.Error:
+                app.logger.exception("Could not restore pending copyright checks")
+                return
+        COPYRIGHT_CHECK_THREAD = Thread(
+            target=process_copyright_check_queue,
+            name="copyright-check-worker",
+            daemon=True,
+        )
+        COPYRIGHT_CHECK_THREAD.start()
+
+
+@app.before_request
+def ensure_copyright_check_worker():
+    """Start the queue worker for imported Flask/WSGI deployments."""
+    if not app.config.get("TESTING", False):
+        start_copyright_check_worker()
 
 
 def check_acrcloud(file_data, title, file_type):

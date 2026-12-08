@@ -101,6 +101,17 @@ class UploadBatchTests(unittest.TestCase):
         get_sounds.assert_any_call(sort="random", limit=1)
         get_sounds.assert_any_call(limit=app_module.HOME_SOUNDS_LIMIT)
 
+    def test_wsgi_request_starts_the_copyright_worker(self):
+        app_module.app.config["TESTING"] = False
+        try:
+            with patch.object(app_module, "start_copyright_check_worker") as start_worker:
+                response = self.client.get("/")
+        finally:
+            app_module.app.config["TESTING"] = True
+
+        self.assertEqual(response.status_code, 200)
+        start_worker.assert_called_once()
+
     def test_batch_upload_saves_sounds_tags_and_queued_checks(self):
         files = [
             (io.BytesIO(b"first audio"), "first.wav"),
@@ -137,17 +148,15 @@ class UploadBatchTests(unittest.TestCase):
                 checks_complete.set()
 
         app_module.COPYRIGHT_CHECK_STOP.clear()
-        worker = threading.Thread(
-            target=app_module.process_copyright_check_queue,
-            daemon=True,
-        )
         try:
             with patch.object(app_module, "check_sound_copyright", side_effect=finish_check):
-                worker.start()
+                app_module.start_copyright_check_worker()
                 self.assertTrue(checks_complete.wait(3))
         finally:
             app_module.COPYRIGHT_CHECK_STOP.set()
-            worker.join(3)
+            worker = app_module.COPYRIGHT_CHECK_THREAD
+            if worker:
+                worker.join(3)
 
         self.assertFalse(worker.is_alive())
         self.assertCountEqual(
