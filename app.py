@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
+from dotenv import load_dotenv
 from flask import Flask, abort, flash, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from mutagen import File as MutagenFile
@@ -30,6 +31,7 @@ from werkzeug.utils import secure_filename
 
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 DATABASE_PATH = BASE_DIR / "sql" / "soundroom.sqlite"
 ADMIN_USERS_PATH = BASE_DIR / "admin_users.json"
 SECRET_KEY_PATH = BASE_DIR / ".flask_secret_key"
@@ -803,8 +805,8 @@ def search_sounds():
     return redirect(url_for("browse_sounds", q=query))
 
 
-@app.get("/tags")
-def my_tags():
+@app.get("/uploads")
+def my_uploads():
     """Render the logged-in user's uploaded sounds page."""
     user_id = session.get("user_id")
     if not user_id:
@@ -1149,7 +1151,7 @@ def upload_sound():
         "Copyright checks are running in the background.",
         "success",
     )
-    return redirect(url_for("my_tags"))
+    return redirect(url_for("my_uploads"))
 
 
 def render_upload_form(errors=None, form_values=None, status=200):
@@ -1198,7 +1200,7 @@ def sound_details(sound_id):
     return render_template(
         "sound_detail.html",
         sound=sounds[0],
-        back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
+        back_url=url_for("my_uploads") if from_my_sounds else url_for("browse_sounds"),
         back_label="My Sounds" if from_my_sounds else "Sounds",
         is_owner=is_owner,
         can_delete_sound=is_admin,
@@ -1292,7 +1294,7 @@ def edit_sound(sound_id):
         return render_template(
             "sound_detail.html",
             sound=sounds[0],
-            back_url=url_for("my_tags") if from_my_sounds else url_for("browse_sounds"),
+            back_url=url_for("my_uploads") if from_my_sounds else url_for("browse_sounds"),
             back_label="My Sounds" if from_my_sounds else "Sounds",
             is_owner=True,
             can_delete_sound=can_manage_copyright(),
@@ -1366,7 +1368,7 @@ def delete_sound(sound_id):
         connection.commit()
     if cursor.rowcount == 0:
         abort(404)
-    return redirect(url_for("my_tags" if is_owner else "browse_sounds"))
+    return redirect(url_for("my_uploads" if is_owner else "browse_sounds"))
 
 
 @app.get("/files/<int:sound_id>")

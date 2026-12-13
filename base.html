@@ -24,7 +24,7 @@
             <div class="d-flex align-items-center gap-2 gap-md-4">
                 <div class="d-none d-md-flex align-items-center gap-3">
                     <a class="nav-link header-nav-link" href="{{ url_for('browse_sounds') }}">Sounds</a>
-                    {% if session.get('user_id') %}<a class="nav-link header-nav-link" href="{{ url_for('my_tags') }}">My Uploads</a>{% endif %}
+                    {% if session.get('user_id') %}<a class="nav-link header-nav-link" href="{{ url_for('my_uploads') }}">My Uploads</a>{% endif %}
                 </div>
                 <div class="d-flex align-items-center gap-2">
                     {% if session.get('user_id') %}

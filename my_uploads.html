@@ -62,13 +62,13 @@
             {% if total_pages > 1 %}
             <nav class="d-flex align-items-center justify-content-between gap-3 mt-4" aria-label="Your upload pages">
                 {% if page > 1 %}
-                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('my_tags', page=page - 1) }}">Previous</a>
+                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('my_uploads', page=page - 1) }}">Previous</a>
                 {% else %}
                 <span class="btn btn-outline-dark btn-sm disabled" aria-disabled="true">Previous</span>
                 {% endif %}
                 <span class="small text-secondary">Page {{ page }} of {{ total_pages }}</span>
                 {% if page < total_pages %}
-                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('my_tags', page=page + 1) }}">Next</a>
+                <a class="btn btn-outline-dark btn-sm" href="{{ url_for('my_uploads', page=page + 1) }}">Next</a>
                 {% else %}
                 <span class="btn btn-outline-dark btn-sm disabled" aria-disabled="true">Next</span>
                 {% endif %}
