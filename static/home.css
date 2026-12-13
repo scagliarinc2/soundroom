@@ -27,8 +27,8 @@ a { color: inherit; text-decoration: none; }
 .search-field input::placeholder { color: var(--muted-strong); }
 .search-submit { display: grid; width: 42px; height: 42px; place-items: center; border: 0; border-radius: 50%; color: white; background: var(--ink); }
 .quick-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
-.quick-tags a { color: var(--muted); font-size: .82rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
-.quick-tags a:hover { border-color: var(--coral); color: var(--coral); }
+.quick-tags a { color: var(--ink); font-size: .82rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.quick-tags a:hover { border-color: var(--coral); }
 .content-grid { padding-top: 10px; padding-bottom: 70px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .section-heading h2 { margin: 0; font-size: 1.45rem; font-weight: 700; }
@@ -36,9 +36,6 @@ a { color: inherit; text-decoration: none; }
 .sound-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 23px 18px; }
 .sound-card { min-width: 0; }
 .waveform { --waveform-color: var(--lime-wave); display: block; width: 100%; height: 82px; }
-.waveform.wave-blue { --waveform-color: var(--blue); }
-.waveform.wave-coral { --waveform-color: var(--coral-hover); }
-.waveform.wave-lime { --waveform-color: var(--lime); }
 .shared-player-controls { display: flex; align-items: center; gap: 8px; }
 .sound-title { display: block; overflow: hidden; margin: 8px 0 3px; font-size: .98rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .sound-author { color: var(--coral); font-size: .87rem; text-decoration: none; }

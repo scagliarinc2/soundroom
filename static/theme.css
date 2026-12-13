@@ -4,7 +4,7 @@
     --muted: #f1e4e8;
     --muted-strong: #aa7bc3;
     --line: #944bbb;
-    --line-subtle: #aa7bc3;
+    --line-subtle: var(--line);
     --wash: #000000;
     --paper: #000000;
     --surface: #000000;
